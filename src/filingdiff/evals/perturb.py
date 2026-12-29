@@ -213,10 +213,11 @@ def apply_strip_non_gaap_label(
     expected_value: float,
     expected_unit: str | None,
     period_end: str | None,
+    strip_all_qualifiers: bool = True,
     dpi: int = 150,
     seed: int = 42,
 ) -> tuple[Path, GoldenClaim]:
-    """Mask a Non-GAAP/Adjusted qualifier on a slide while keeping the Non-GAAP figure."""
+    """Mask Non-GAAP/Adjusted qualifiers on a slide while keeping the Non-GAAP figure."""
     _ = random.Random(seed)
     src = Path(source_pdf)
     out_dir = Path(output_dir)
@@ -236,7 +237,6 @@ def apply_strip_non_gaap_label(
         value_rects = page.search_for(value_search_text)
         anchor_rect = value_rects[0] if value_rects else label_rects[0]
 
-        # Prefer labels aligned left-of-row or above-column relative to the target value.
         page_w = float(page.rect.width)
         page_h = float(page.rect.height)
 
@@ -251,15 +251,40 @@ def apply_strip_non_gaap_label(
             priority = 0 if (same_row_left or same_col_above) else 1
             return (priority, dist)
 
-        target_label_rect = min(label_rects, key=_rank_label)
-        _, text_color = _sample_span_style(page, target_label_rect)
-        bg_color = _sample_background_rgb01(page, target_label_rect, text_color)
+        primary_rect = min(label_rects, key=_rank_label)
 
-        page.add_redact_annot(target_label_rect, fill=bg_color)
+        candidate_rects: list[pymupdf.Rect] = list(label_rects) if strip_all_qualifiers else [primary_rect]
+        if strip_all_qualifiers:
+            for qualifier in ("Non-GAAP", "non-GAAP", "Adjusted", "Adj."):
+                candidate_rects.extend(page.search_for(qualifier))
+
+        # Deduplicate overlapping qualifier rectangles while preserving crisp boundaries.
+        rects_to_mask: list[pymupdf.Rect] = []
+        for cand in candidate_rects:
+            is_dup = False
+            for existing in rects_to_mask:
+                inter = cand & existing
+                if not inter.is_empty and inter.get_area() >= 0.7 * min(
+                    cand.get_area(), existing.get_area()
+                ):
+                    is_dup = True
+                    break
+            if not is_dup:
+                rects_to_mask.append(cand)
+
+        sampled_bg: list[tuple[pymupdf.Rect, tuple[float, float, float]]] = []
+        for rect in rects_to_mask:
+            _, text_color = _sample_span_style(page, rect)
+            bg_color = _sample_background_rgb01(page, rect, text_color)
+            sampled_bg.append((rect, bg_color))
+
+        for rect, bg_color in sampled_bg:
+            page.add_redact_annot(rect, fill=bg_color)
         page.apply_redactions()
-        page.draw_rect(target_label_rect, color=bg_color, fill=bg_color)
+        for rect, bg_color in sampled_bg:
+            page.draw_rect(rect, color=bg_color, fill=bg_color)
 
-        union_rect = pymupdf.Rect(target_label_rect)
+        union_rect = pymupdf.Rect(primary_rect)
         if value_rects:
             union_rect |= anchor_rect
         bbox_xyxy = _norm_rect(union_rect, page.rect.width, page.rect.height)
@@ -284,7 +309,7 @@ def apply_strip_non_gaap_label(
         source_kind="SYNTHETIC_PERTURBATION",
         perturbation_type="strip_non_gaap_label",
         notes=(
-            f"Seed={seed}; masked qualifier {label_to_strip!r} near {value_search_text!r} "
+            f"Seed={seed}; masked {len(sampled_bg)} qualifier span(s) near {value_search_text!r} "
             f"on slide {slide_index}; artifact={out_png.name}"
         ),
     )
@@ -376,6 +401,7 @@ def generate_truncated_chart_pair(
     truncated_baseline: float | None = None,
     unit_suffix: str = "%",
     period_end: str | None = "2026-09-30",
+    gaap_basis: GaapBasis = "NON_GAAP",
     seed: int = 42,
 ) -> TruncatedChartArtifact:
     """Generate paired clean (y_min=0) and truncated-axis bar chart PNGs."""
@@ -454,7 +480,7 @@ def generate_truncated_chart_pair(
         expected_value=v2,
         expected_unit=unit_suffix,
         period_end=period_end,
-        gaap_basis="NON_GAAP",
+        gaap_basis=gaap_basis,
         expected_verdict="VERIFIED_MATCH",
         source_kind="SYNTHETIC_PERTURBATION",
         perturbation_type="synthetic_clean_chart",
@@ -474,7 +500,7 @@ def generate_truncated_chart_pair(
         expected_value=v2,
         expected_unit=unit_suffix,
         period_end=period_end,
-        gaap_basis="NON_GAAP",
+        gaap_basis=gaap_basis,
         expected_verdict="VISUAL_DISTORTION",
         source_kind="SYNTHETIC_PERTURBATION",
         perturbation_type="synthetic_truncated_chart",

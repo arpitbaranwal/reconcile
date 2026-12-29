@@ -23,3 +23,8 @@ dist/
 
 # Local data
 data/
+
+# Next.js frontend build & env
+frontend/node_modules/
+frontend/.next/
+frontend/.env.local

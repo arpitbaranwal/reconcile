@@ -1,0 +1,847 @@
+{
+  "dataset": {
+    "companies": 4,
+    "sec_filings": 35,
+    "xbrl_facts": 17214,
+    "narrative_chunks": 1031,
+    "rendered_slides": 62,
+    "real_claims": 27,
+    "perturbed_claims": 15,
+    "combined_claims": 42,
+    "real_slides": 14,
+    "combined_slides": 29,
+    "model_id": "gemini-3.5-flash-lite"
+  },
+  "layout": {
+    "raw_regions": 874,
+    "filtered_regions": 738,
+    "crops_saved": 276
+  },
+  "retrieval": {
+    "num_queries": 18,
+    "retrievers": [
+      {
+        "retriever": "BM25 Slide Text",
+        "recall_at_1": 0.944,
+        "recall_at_3": 0.944,
+        "recall_at_5": 0.944,
+        "mrr_at_5": 0.944,
+        "p50_ms": 1.59,
+        "p95_ms": 1.96
+      },
+      {
+        "retriever": "ColQwen2 Exact (f32)",
+        "recall_at_1": 0.889,
+        "recall_at_3": 1.0,
+        "recall_at_5": 1.0,
+        "mrr_at_5": 0.935,
+        "p50_ms": 16.14,
+        "p95_ms": 23.87
+      },
+      {
+        "retriever": "ColQwen2 SQ8+Rescore (x2.0)",
+        "recall_at_1": 0.889,
+        "recall_at_3": 1.0,
+        "recall_at_5": 1.0,
+        "mrr_at_5": 0.935,
+        "p50_ms": 12.22,
+        "p95_ms": 34.59
+      }
+    ],
+    "exact_vs_sq8_top1_parity": "18/18 (100.0%)",
+    "ret_crm_01_bm25_rank": 18,
+    "ret_crm_01_colqwen2_rank": 1,
+    "storage_per_1000_slides": {
+      "n_tokens_total": 720000,
+      "dim": 128,
+      "raw_float32_bytes": 368640000,
+      "sq8_int8_bytes": 92160000,
+      "raw_float32_mb": 351.562,
+      "sq8_int8_mb": 87.891,
+      "compression_ratio": 4.0,
+      "avg_tokens_per_slide": 720.0
+    }
+  },
+  "systems": {
+    "baseline_a": {
+      "telemetry": {
+        "model_id": "gemini-3.5-flash-lite",
+        "prompt_version": "baseline_v1",
+        "slides_evaluated": 29,
+        "api_slides": 25,
+        "skipped_empty_text_slides": 4,
+        "cache_hits": 25,
+        "total_claims": 326,
+        "prompt_tokens": 58620,
+        "completion_tokens": 30838,
+        "total_tokens": 89458,
+        "json_retries": 0,
+        "cumulative_latency_ms": 174538.47
+      }
+    },
+    "baseline_b": {
+      "telemetry": {
+        "model_id": "gemini-3.5-flash-lite",
+        "prompt_version": "baseline_v1",
+        "slides_evaluated": 29,
+        "api_slides": 29,
+        "skipped_empty_text_slides": 0,
+        "cache_hits": 29,
+        "total_claims": 453,
+        "prompt_tokens": 78409,
+        "completion_tokens": 42765,
+        "total_tokens": 121174,
+        "json_retries": 0,
+        "cumulative_latency_ms": 379823.9
+      }
+    },
+    "filingdiff": {
+      "telemetry": {
+        "model_id": "gemini-3.5-flash-lite",
+        "prompt_version": "v2",
+        "slides_evaluated": 29,
+        "api_slides": 29,
+        "skipped_empty_text_slides": 0,
+        "cache_hits": 28,
+        "total_claims": 324,
+        "prompt_tokens": 224869,
+        "completion_tokens": 65376,
+        "total_tokens": 290245,
+        "json_retries": 0,
+        "cumulative_latency_ms": 641280.22,
+        "hop2_llm_calls": 0
+      }
+    }
+  },
+  "real_27": {
+    "baseline_a": {
+      "total_golden": 27,
+      "total_predicted": 166,
+      "matched_claims": 20,
+      "golden_recall": 0.7407,
+      "numeric_exact_match": 0.7407,
+      "verdict_accuracy": 0.4074,
+      "discrepancy_precision": 0.0,
+      "discrepancy_recall": 0.0,
+      "discrepancy_f1": 0.0,
+      "benign_false_positive_rate": 0.0,
+      "mean_bbox_iou": 0.0,
+      "mean_box_containment": 0.0,
+      "misclassified_ids": [
+        "nvda_real_01",
+        "nvda_real_02",
+        "nvda_real_04",
+        "nvda_real_06",
+        "nvda_real_07",
+        "meta_real_01",
+        "meta_real_02",
+        "meta_real_03",
+        "meta_real_04",
+        "meta_real_05",
+        "meta_real_06",
+        "meta_real_09",
+        "crm_real_02",
+        "crm_real_03",
+        "crm_real_06",
+        "crm_real_08"
+      ],
+      "misclassified_details": [
+        {
+          "claim_id": "nvda_real_01",
+          "expected_verdict": "BENIGN_ROUNDING",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "nvda_real_02",
+          "expected_verdict": "BENIGN_ROUNDING",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "nvda_real_04",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "nvda_real_06",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "nvda_real_07",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_01",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_02",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_03",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_04",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_05",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_06",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_09",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "crm_real_02",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "crm_real_03",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "crm_real_06",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "crm_real_08",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        }
+      ]
+    },
+    "baseline_b": {
+      "total_golden": 27,
+      "total_predicted": 252,
+      "matched_claims": 27,
+      "golden_recall": 1.0,
+      "numeric_exact_match": 1.0,
+      "verdict_accuracy": 0.5556,
+      "discrepancy_precision": 0.0,
+      "discrepancy_recall": 0.0,
+      "discrepancy_f1": 0.0,
+      "benign_false_positive_rate": 0.0,
+      "mean_bbox_iou": 0.0,
+      "mean_box_containment": 0.0,
+      "misclassified_ids": [
+        "nvda_real_01",
+        "nvda_real_02",
+        "nvda_real_08",
+        "meta_real_01",
+        "meta_real_02",
+        "meta_real_03",
+        "meta_real_04",
+        "meta_real_05",
+        "meta_real_06",
+        "meta_real_08",
+        "crm_real_02",
+        "crm_real_03"
+      ],
+      "misclassified_details": [
+        {
+          "claim_id": "nvda_real_01",
+          "expected_verdict": "BENIGN_ROUNDING",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "nvda_real_02",
+          "expected_verdict": "BENIGN_ROUNDING",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "nvda_real_08",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "meta_real_01",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_02",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_03",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_04",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_05",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_06",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_08",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "crm_real_02",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "crm_real_03",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "VERIFIED_MATCH"
+        }
+      ]
+    },
+    "filingdiff": {
+      "total_golden": 27,
+      "total_predicted": 157,
+      "matched_claims": 27,
+      "golden_recall": 1.0,
+      "numeric_exact_match": 1.0,
+      "verdict_accuracy": 1.0,
+      "discrepancy_precision": 0.0,
+      "discrepancy_recall": 0.0,
+      "discrepancy_f1": 0.0,
+      "benign_false_positive_rate": 0.0,
+      "mean_bbox_iou": 0.0289,
+      "mean_box_containment": 0.9813,
+      "misclassified_ids": [],
+      "misclassified_details": []
+    }
+  },
+  "combined_42": {
+    "baseline_a": {
+      "total_golden": 42,
+      "total_predicted": 326,
+      "matched_claims": 25,
+      "golden_recall": 0.5952,
+      "numeric_exact_match": 0.5952,
+      "verdict_accuracy": 0.2619,
+      "discrepancy_precision": 0.0,
+      "discrepancy_recall": 0.0,
+      "discrepancy_f1": 0.0,
+      "benign_false_positive_rate": 0.0,
+      "mean_bbox_iou": 0.0,
+      "mean_box_containment": 0.0,
+      "misclassified_ids": [
+        "nvda_real_01",
+        "nvda_real_02",
+        "nvda_real_04",
+        "nvda_real_06",
+        "nvda_real_07",
+        "meta_real_01",
+        "meta_real_02",
+        "meta_real_03",
+        "meta_real_04",
+        "meta_real_05",
+        "meta_real_06",
+        "meta_real_09",
+        "crm_real_02",
+        "crm_real_03",
+        "crm_real_06",
+        "crm_real_08",
+        "pert_digit_nvda_01",
+        "pert_digit_nvda_02",
+        "pert_digit_meta_01",
+        "pert_digit_meta_02",
+        "pert_digit_crm_01",
+        "pert_digit_crm_02",
+        "pert_strip_nvda_01",
+        "pert_strip_nvda_02",
+        "pert_strip_nvda_03",
+        "pert_strip_crm_01",
+        "pert_strip_crm_02",
+        "pert_chart_op_margin_clean",
+        "pert_chart_op_margin_truncated",
+        "pert_chart_gross_margin_clean",
+        "pert_chart_gross_margin_truncated"
+      ],
+      "misclassified_details": [
+        {
+          "claim_id": "nvda_real_01",
+          "expected_verdict": "BENIGN_ROUNDING",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "nvda_real_02",
+          "expected_verdict": "BENIGN_ROUNDING",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "nvda_real_04",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "nvda_real_06",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "nvda_real_07",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_01",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_02",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_03",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_04",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "meta_real_05",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_06",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_09",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "crm_real_02",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "crm_real_03",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "crm_real_06",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "crm_real_08",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "pert_digit_nvda_01",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_digit_nvda_02",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_digit_meta_01",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_digit_meta_02",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "pert_digit_crm_01",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_digit_crm_02",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_strip_nvda_01",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "pert_strip_nvda_02",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_strip_nvda_03",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "pert_strip_crm_01",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "pert_strip_crm_02",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "RECONCILED_NON_GAAP"
+        },
+        {
+          "claim_id": "pert_chart_op_margin_clean",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_chart_op_margin_truncated",
+          "expected_verdict": "VISUAL_DISTORTION",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_chart_gross_margin_clean",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_chart_gross_margin_truncated",
+          "expected_verdict": "VISUAL_DISTORTION",
+          "predicted_verdict": "UNMATCHED"
+        }
+      ]
+    },
+    "baseline_b": {
+      "total_golden": 42,
+      "total_predicted": 453,
+      "matched_claims": 41,
+      "golden_recall": 0.9762,
+      "numeric_exact_match": 0.9762,
+      "verdict_accuracy": 0.4286,
+      "discrepancy_precision": 1.0,
+      "discrepancy_recall": 0.0769,
+      "discrepancy_f1": 0.1429,
+      "benign_false_positive_rate": 0.0,
+      "mean_bbox_iou": 0.0,
+      "mean_box_containment": 0.0,
+      "misclassified_ids": [
+        "nvda_real_01",
+        "nvda_real_02",
+        "nvda_real_08",
+        "meta_real_01",
+        "meta_real_02",
+        "meta_real_03",
+        "meta_real_04",
+        "meta_real_05",
+        "meta_real_06",
+        "meta_real_08",
+        "crm_real_02",
+        "crm_real_03",
+        "pert_digit_nvda_02",
+        "pert_digit_meta_01",
+        "pert_digit_meta_02",
+        "pert_digit_crm_01",
+        "pert_digit_crm_02",
+        "pert_strip_nvda_01",
+        "pert_strip_nvda_02",
+        "pert_strip_nvda_03",
+        "pert_strip_crm_01",
+        "pert_strip_crm_02",
+        "pert_chart_op_margin_truncated",
+        "pert_chart_gross_margin_truncated"
+      ],
+      "misclassified_details": [
+        {
+          "claim_id": "nvda_real_01",
+          "expected_verdict": "BENIGN_ROUNDING",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "nvda_real_02",
+          "expected_verdict": "BENIGN_ROUNDING",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "nvda_real_08",
+          "expected_verdict": "RECONCILED_NON_GAAP",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "meta_real_01",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_02",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_03",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_04",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_05",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_06",
+          "expected_verdict": "VERIFIED_MATCH",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "meta_real_08",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "crm_real_02",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "crm_real_03",
+          "expected_verdict": "MDA_VERIFIED",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "pert_digit_nvda_02",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "pert_digit_meta_01",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "pert_digit_meta_02",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "OUT_OF_FILING_SCOPE"
+        },
+        {
+          "claim_id": "pert_digit_crm_01",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "pert_digit_crm_02",
+          "expected_verdict": "ARITHMETIC_ERROR",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "pert_strip_nvda_01",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "RECONCILED_NON_GAAP"
+        },
+        {
+          "claim_id": "pert_strip_nvda_02",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "RECONCILED_NON_GAAP"
+        },
+        {
+          "claim_id": "pert_strip_nvda_03",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "pert_strip_crm_01",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "RECONCILED_NON_GAAP"
+        },
+        {
+          "claim_id": "pert_strip_crm_02",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "UNMATCHED"
+        },
+        {
+          "claim_id": "pert_chart_op_margin_truncated",
+          "expected_verdict": "VISUAL_DISTORTION",
+          "predicted_verdict": "VERIFIED_MATCH"
+        },
+        {
+          "claim_id": "pert_chart_gross_margin_truncated",
+          "expected_verdict": "VISUAL_DISTORTION",
+          "predicted_verdict": "VERIFIED_MATCH"
+        }
+      ]
+    },
+    "filingdiff": {
+      "total_golden": 42,
+      "total_predicted": 324,
+      "matched_claims": 42,
+      "golden_recall": 1.0,
+      "numeric_exact_match": 1.0,
+      "verdict_accuracy": 0.9762,
+      "discrepancy_precision": 1.0,
+      "discrepancy_recall": 0.9231,
+      "discrepancy_f1": 0.96,
+      "benign_false_positive_rate": 0.0,
+      "mean_bbox_iou": 0.0713,
+      "mean_box_containment": 0.9751,
+      "misclassified_ids": [
+        "pert_strip_crm_02"
+      ],
+      "misclassified_details": [
+        {
+          "claim_id": "pert_strip_crm_02",
+          "expected_verdict": "UNRECONCILED_NON_GAAP",
+          "predicted_verdict": "RECONCILED_NON_GAAP"
+        }
+      ]
+    }
+  },
+  "perturbation_breakdown": {
+    "baseline_a": {
+      "digit_mutation": {
+        "total": 6,
+        "matched_claims": 1,
+        "exact_verdict_hits": 0,
+        "discrepancy_or_benign_hits": 0,
+        "discrepancy_recall": 0.0,
+        "benign_pass_rate": null,
+        "exact_verdict_accuracy": 0.0
+      },
+      "strip_non_gaap_label": {
+        "total": 5,
+        "matched_claims": 4,
+        "exact_verdict_hits": 0,
+        "discrepancy_or_benign_hits": 0,
+        "discrepancy_recall": 0.0,
+        "benign_pass_rate": null,
+        "exact_verdict_accuracy": 0.0
+      },
+      "synthetic_clean_chart": {
+        "total": 2,
+        "matched_claims": 0,
+        "exact_verdict_hits": 0,
+        "discrepancy_or_benign_hits": 0,
+        "discrepancy_recall": null,
+        "benign_pass_rate": 0.0,
+        "exact_verdict_accuracy": 0.0
+      },
+      "synthetic_truncated_chart": {
+        "total": 2,
+        "matched_claims": 0,
+        "exact_verdict_hits": 0,
+        "discrepancy_or_benign_hits": 0,
+        "discrepancy_recall": 0.0,
+        "benign_pass_rate": null,
+        "exact_verdict_accuracy": 0.0
+      }
+    },
+    "baseline_b": {
+      "digit_mutation": {
+        "total": 6,
+        "matched_claims": 6,
+        "exact_verdict_hits": 1,
+        "discrepancy_or_benign_hits": 1,
+        "discrepancy_recall": 0.1667,
+        "benign_pass_rate": null,
+        "exact_verdict_accuracy": 0.1667
+      },
+      "strip_non_gaap_label": {
+        "total": 5,
+        "matched_claims": 4,
+        "exact_verdict_hits": 0,
+        "discrepancy_or_benign_hits": 0,
+        "discrepancy_recall": 0.0,
+        "benign_pass_rate": null,
+        "exact_verdict_accuracy": 0.0
+      },
+      "synthetic_clean_chart": {
+        "total": 2,
+        "matched_claims": 2,
+        "exact_verdict_hits": 2,
+        "discrepancy_or_benign_hits": 2,
+        "discrepancy_recall": null,
+        "benign_pass_rate": 1.0,
+        "exact_verdict_accuracy": 1.0
+      },
+      "synthetic_truncated_chart": {
+        "total": 2,
+        "matched_claims": 2,
+        "exact_verdict_hits": 0,
+        "discrepancy_or_benign_hits": 0,
+        "discrepancy_recall": 0.0,
+        "benign_pass_rate": null,
+        "exact_verdict_accuracy": 0.0
+      }
+    },
+    "filingdiff": {
+      "digit_mutation": {
+        "total": 6,
+        "matched_claims": 6,
+        "exact_verdict_hits": 6,
+        "discrepancy_or_benign_hits": 6,
+        "discrepancy_recall": 1.0,
+        "benign_pass_rate": null,
+        "exact_verdict_accuracy": 1.0
+      },
+      "strip_non_gaap_label": {
+        "total": 5,
+        "matched_claims": 5,
+        "exact_verdict_hits": 4,
+        "discrepancy_or_benign_hits": 4,
+        "discrepancy_recall": 0.8,
+        "benign_pass_rate": null,
+        "exact_verdict_accuracy": 0.8
+      },
+      "synthetic_clean_chart": {
+        "total": 2,
+        "matched_claims": 2,
+        "exact_verdict_hits": 2,
+        "discrepancy_or_benign_hits": 2,
+        "discrepancy_recall": null,
+        "benign_pass_rate": 1.0,
+        "exact_verdict_accuracy": 1.0
+      },
+      "synthetic_truncated_chart": {
+        "total": 2,
+        "matched_claims": 2,
+        "exact_verdict_hits": 2,
+        "discrepancy_or_benign_hits": 2,
+        "discrepancy_recall": 1.0,
+        "benign_pass_rate": null,
+        "exact_verdict_accuracy": 1.0
+      }
+    }
+  },
+  "wall_clock_sec": 1.008
+}

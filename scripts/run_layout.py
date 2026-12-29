@@ -20,7 +20,11 @@ from filingdiff.vision.layout import (
     CROP_LABELS,
     HeronLayoutDetector,
     LayoutRegion,
+    compute_padded_crop_bbox,
     crop_region,
+    filter_financial_regions,
+    is_extraction_crop_candidate,
+    is_financial_slide,
 )
 
 _LABEL_COLORS: dict[str, tuple[int, int, int]] = {
@@ -168,11 +172,14 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     total_slides = 0
+    financial_slides = 0
+    skipped_slides: list[tuple[str, int]] = []
     total_infer_sec = 0.0
     total_wall_start = time.perf_counter()
 
     all_regions_by_slide: dict[tuple[str, int], list[LayoutRegion]] = {}
     deck_label_counts: dict[str, Counter[str]] = {}
+    deck_raw_crop_counts: dict[str, int] = {}
     deck_crop_counts: dict[str, int] = {}
 
     for mpath in manifest_paths:
@@ -185,11 +192,16 @@ def main(argv: list[str] | None = None) -> int:
         out_deck_dir.mkdir(parents=True, exist_ok=True)
         crops_dir.mkdir(parents=True, exist_ok=True)
         overlays_dir.mkdir(parents=True, exist_ok=True)
+        for stale_crop in crops_dir.glob("*.png"):
+            stale_crop.unlink()
+        for stale_overlay in overlays_dir.glob("*.png"):
+            stale_overlay.unlink()
 
         pdf_path = args.decks_dir / manifest.source_pdf
         pdf_doc = pymupdf.open(pdf_path) if pdf_path.is_file() else None
 
         counts: Counter[str] = Counter()
+        raw_crop_count = 0
         crop_count = 0
         overlays_saved = 0
         deck_slides_payload: list[dict[str, object]] = []
@@ -199,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
                 img_path = deck_slide_dir / slide.image_filename
                 with Image.open(img_path).convert("RGB") as slide_img:
                     t0 = time.perf_counter()
-                    regions = detector.detect(
+                    raw_regions = detector.detect(
                         img_path,
                         deck_id=deck_id,
                         slide_index=slide.slide_index,
@@ -207,6 +219,16 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     total_infer_sec += time.perf_counter() - t0
                     total_slides += 1
+                    raw_crop_count += sum(
+                        1 for r in raw_regions if r.label in CROP_LABELS
+                    )
+
+                    regions = filter_financial_regions(raw_regions, slide_img.size)
+                    fin_slide = is_financial_slide(regions)
+                    if fin_slide:
+                        financial_slides += 1
+                    else:
+                        skipped_slides.append((deck_id, slide.slide_index))
 
                     pdf_page = pdf_doc[slide.slide_index - 1] if pdf_doc is not None else None
                     for region in regions:
@@ -216,21 +238,28 @@ def main(argv: list[str] | None = None) -> int:
                                 pdf_page,
                                 region.bbox_xyxy,
                             )
-                        if region.label in CROP_LABELS:
+                        if fin_slide and is_extraction_crop_candidate(region):
+                            pad_ratio = 0.025 if region.is_kpi_callout else 0.015
+                            _, crop_norm = compute_padded_crop_bbox(
+                                region.bbox_px,
+                                slide_img.size,
+                                padding_ratio=pad_ratio,
+                            )
                             crop_out = crops_dir / f"{region.region_id}.png"
                             cw, ch = crop_region(
                                 img_path,
                                 region,
                                 crop_out,
-                                padding_ratio=0.015,
+                                padding_ratio=pad_ratio,
                                 max_edge=args.max_edge,
                                 image=slide_img,
                             )
                             region.crop_path = crop_out.as_posix()
                             region.crop_size = [cw, ch]
+                            region.crop_bbox_xyxy = crop_norm
                             crop_count += 1
 
-                    if overlays_saved < 3 and _is_content_table_chart_slide(
+                    if fin_slide and overlays_saved < 3 and _is_content_table_chart_slide(
                         slide.slide_index,
                         regions,
                     ):
@@ -245,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
                         "image_filename": slide.image_filename,
                         "width": slide.width,
                         "height": slide.height,
+                        "is_financial_slide": fin_slide,
+                        "raw_region_count": len(raw_regions),
                         "regions": [r.model_dump() for r in regions],
                     }
                 )
@@ -253,6 +284,7 @@ def main(argv: list[str] | None = None) -> int:
                 pdf_doc.close()
 
         deck_label_counts[deck_id] = counts
+        deck_raw_crop_counts[deck_id] = raw_crop_count
         deck_crop_counts[deck_id] = crop_count
         layout_payload = {
             "deck_id": deck_id,
@@ -272,13 +304,17 @@ def main(argv: list[str] | None = None) -> int:
     wall_ms = (total_wall_sec * 1000.0) / max(1, total_slides)
 
     console.print(
-        f"\n[bold cyan]CPU Inference Speed:[/bold cyan] {total_slides} slides | "
+        f"\n[bold cyan]CPU Inference Speed:[/bold cyan] {total_slides} slides "
+        f"(financial={financial_slides}, skipped_divider={len(skipped_slides)}) | "
         f"ONNX infer={total_infer_sec:.2f}s ({infer_ms:.1f} ms/slide) | "
         f"End-to-end (incl. crops/overlays)={total_wall_sec:.2f}s ({wall_ms:.1f} ms/slide)"
     )
+    if skipped_slides:
+        skipped_fmt = ", ".join(f"{d}#s{s}" for d, s in skipped_slides)
+        console.print(f"[dim]Skipped non-financial slides: {skipped_fmt}[/dim]")
 
     all_labels = sorted({lbl for cnt in deck_label_counts.values() for lbl in cnt})
-    label_table = Table(title="Detected Region Counts by Label per Deck")
+    label_table = Table(title="Filtered Region Counts & Crops by Label per Deck")
     label_table.add_column("Label", style="cyan", no_wrap=True)
     for deck_id in sorted(deck_label_counts):
         label_table.add_column(deck_id, justify="right", style="green")
@@ -289,7 +325,12 @@ def main(argv: list[str] | None = None) -> int:
         total_lbl = sum(deck_label_counts[d].get(lbl, 0) for d in deck_label_counts)
         label_table.add_row(lbl, *row_vals, str(total_lbl))
     label_table.add_row(
-        "[bold]Saved Crops[/bold]",
+        "[dim]Raw Crop Candidates[/dim]",
+        *[str(deck_raw_crop_counts[d]) for d in sorted(deck_label_counts)],
+        str(sum(deck_raw_crop_counts.values())),
+    )
+    label_table.add_row(
+        "[bold]Filtered Saved Crops[/bold]",
         *[str(deck_crop_counts[d]) for d in sorted(deck_label_counts)],
         str(sum(deck_crop_counts.values())),
     )
@@ -308,44 +349,46 @@ def main(argv: list[str] | None = None) -> int:
             best_all_lbl = "-"
             best_crop = 0.0
             for region in slide_regions:
-                cont = _containment(claim.bbox_xyxy, region.bbox_xyxy)
-                if cont > best_all:
-                    best_all = cont
+                raw_cont = _containment(claim.bbox_xyxy, region.bbox_xyxy)
+                if raw_cont > best_all:
+                    best_all = raw_cont
                     best_all_lbl = region.label
-                if region.label in CROP_LABELS and cont > best_crop:
-                    best_crop = cont
+                if region.crop_path is not None:
+                    eff_box = region.crop_bbox_xyxy or region.bbox_xyxy
+                    crop_cont = _containment(claim.bbox_xyxy, eff_box)
+                    best_crop = max(best_crop, crop_cont)
 
             if best_all >= 0.70:
                 covered_all += 1
-            else:
+            if best_crop >= 0.70:
+                covered_crop += 1
+            if best_crop < 0.70:
                 missed.append(
                     (
                         claim.claim_id,
                         claim.deck_id,
                         claim.slide_index,
                         claim.gaap_basis,
-                        best_all,
+                        best_crop,
                         best_all_lbl,
                     )
                 )
-            if best_crop >= 0.70:
-                covered_crop += 1
 
         total_g = max(1, len(golden_claims))
         console.print(
             f"\n[bold green]Golden Claim Box Coverage (containment >= 0.70):[/bold green] "
-            f"All regions={covered_all}/{len(golden_claims)} ({covered_all / total_g:.1%}) | "
-            f"Cropped regions only={covered_crop}/{len(golden_claims)} "
+            f"Raw regions={covered_all}/{len(golden_claims)} ({covered_all / total_g:.1%}) | "
+            f"Filtered saved crops={covered_crop}/{len(golden_claims)} "
             f"({covered_crop / total_g:.1%})"
         )
         if missed:
-            miss_table = Table(title="Missed Golden Claims (All Regions < 0.70)")
+            miss_table = Table(title="Missed Golden Claims (Saved Crops < 0.70)")
             miss_table.add_column("Claim ID", style="cyan")
             miss_table.add_column("Deck", style="white")
             miss_table.add_column("Slide", justify="right")
             miss_table.add_column("Basis", style="yellow")
-            miss_table.add_column("Best Containment", justify="right", style="red")
-            miss_table.add_column("Best Label", style="magenta")
+            miss_table.add_column("Best Crop Containment", justify="right", style="red")
+            miss_table.add_column("Best Raw Label", style="magenta")
             for cid, did, sidx, basis, best_c, best_l in missed:
                 miss_table.add_row(cid, did, str(sidx), basis, f"{best_c:.3f}", best_l)
             console.print(miss_table)

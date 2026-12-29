@@ -1,0 +1,13 @@
+.git
+.venv
+frontend
+data
+dist
+notebooks
+.env
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.ruff_cache
+.python-version

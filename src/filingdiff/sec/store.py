@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import threading
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
@@ -45,16 +46,26 @@ def _sanitize_fts_query(query: str) -> str:
 class SecTruthStore:
     """Dual DuckDB (structured XBRL) + SQLite FTS5 (narrative) truth store."""
 
-    def __init__(self, duckdb_path: Path | str, sqlite_path: Path | str) -> None:
+    def __init__(
+        self,
+        duckdb_path: Path | str,
+        sqlite_path: Path | str,
+        *,
+        read_only: bool = False,
+    ) -> None:
         self.duckdb_path = Path(duckdb_path)
         self.sqlite_path = Path(sqlite_path)
-        self.duckdb_path.parent.mkdir(parents=True, exist_ok=True)
-        self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+        self.read_only = read_only
+        self._lock = threading.RLock()
+        if not read_only:
+            self.duckdb_path.parent.mkdir(parents=True, exist_ok=True)
+            self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
 
-        self._duck = duckdb.connect(str(self.duckdb_path))
-        self._sqlite = sqlite3.connect(str(self.sqlite_path))
+        self._duck = duckdb.connect(str(self.duckdb_path), read_only=read_only)
+        self._sqlite = sqlite3.connect(str(self.sqlite_path), check_same_thread=False)
         self._sqlite.row_factory = sqlite3.Row
-        self._init_schemas()
+        if not read_only:
+            self._init_schemas()
 
     def __enter__(self) -> Self:
         return self
@@ -69,12 +80,13 @@ class SecTruthStore:
 
     def close(self) -> None:
         """Close underlying DuckDB and SQLite connections."""
-        if getattr(self, "_duck", None) is not None:
-            self._duck.close()
-            self._duck = None  # type: ignore[assignment]
-        if getattr(self, "_sqlite", None) is not None:
-            self._sqlite.close()
-            self._sqlite = None  # type: ignore[assignment]
+        with self._lock:
+            if getattr(self, "_duck", None) is not None:
+                self._duck.close()
+                self._duck = None  # type: ignore[assignment]
+            if getattr(self, "_sqlite", None) is not None:
+                self._sqlite.close()
+                self._sqlite = None  # type: ignore[assignment]
 
     def _init_schemas(self) -> None:
         """Create DuckDB and SQLite tables idempotently."""
@@ -160,11 +172,12 @@ class SecTruthStore:
 
     def has_filing(self, accession_no: str) -> bool:
         """Return True if the accession number is already stored in DuckDB."""
-        row = self._duck.execute(
-            "SELECT 1 FROM filings WHERE accession_no = ? LIMIT 1",
-            [accession_no],
-        ).fetchone()
-        return row is not None
+        with self._lock:
+            row = self._duck.execute(
+                "SELECT 1 FROM filings WHERE accession_no = ? LIMIT 1",
+                [accession_no],
+            ).fetchone()
+            return row is not None
 
     def upsert_filing(
         self,
@@ -173,6 +186,15 @@ class SecTruthStore:
         chunks: list[NarrativeChunk],
     ) -> None:
         """Atomically insert or replace a filing's metadata, XBRL facts, and text chunks."""
+        with self._lock:
+            self._upsert_filing_locked(filing, facts, chunks)
+
+    def _upsert_filing_locked(
+        self,
+        filing: FilingRecord,
+        facts: list[XBRLFactRecord],
+        chunks: list[NarrativeChunk],
+    ) -> None:
         self._duck.execute("BEGIN TRANSACTION")
         try:
             self._duck.execute(
@@ -345,7 +367,8 @@ class SecTruthStore:
             {qualify}
             ORDER BY period_end DESC, filing_date DESC, concept ASC
         """
-        rows = self._duck.execute(sql, params).fetchall()
+        with self._lock:
+            rows = self._duck.execute(sql, params).fetchall()
         return [
             XBRLFactRecord(
                 accession_no=row[0],
@@ -498,7 +521,8 @@ class SecTruthStore:
                      orig.period_end DESC,
                      orig.concept ASC
         """
-        rows = self._duck.execute(sql, params).fetchall()
+        with self._lock:
+            rows = self._duck.execute(sql, params).fetchall()
         return [
             RestatementRecord(
                 concept=row[0],
@@ -559,7 +583,8 @@ class SecTruthStore:
             ORDER BY bm25(narrative_chunks_fts) ASC, c.filing_date DESC, c.chunk_index ASC
             LIMIT ?
         """
-        rows = self._sqlite.execute(sql, params).fetchall()
+        with self._lock:
+            rows = self._sqlite.execute(sql, params).fetchall()
         return [
             NarrativeChunk(
                 chunk_id=row["chunk_id"],
@@ -576,26 +601,27 @@ class SecTruthStore:
 
     def list_filings(self, ticker: str | None = None) -> list[FilingRecord]:
         """List stored filings ordered newest-first."""
-        if ticker is not None and ticker.strip():
-            rows = self._duck.execute(
-                """
-                SELECT ticker, cik, company_name, form_type,
-                       accession_no, filing_date, period_of_report
-                FROM filings
-                WHERE UPPER(ticker) = UPPER(?)
-                ORDER BY filing_date DESC, accession_no DESC
-                """,
-                [ticker.strip()],
-            ).fetchall()
-        else:
-            rows = self._duck.execute(
-                """
-                SELECT ticker, cik, company_name, form_type,
-                       accession_no, filing_date, period_of_report
-                FROM filings
-                ORDER BY filing_date DESC, accession_no DESC
-                """
-            ).fetchall()
+        with self._lock:
+            if ticker is not None and ticker.strip():
+                rows = self._duck.execute(
+                    """
+                    SELECT ticker, cik, company_name, form_type,
+                           accession_no, filing_date, period_of_report
+                    FROM filings
+                    WHERE UPPER(ticker) = UPPER(?)
+                    ORDER BY filing_date DESC, accession_no DESC
+                    """,
+                    [ticker.strip()],
+                ).fetchall()
+            else:
+                rows = self._duck.execute(
+                    """
+                    SELECT ticker, cik, company_name, form_type,
+                           accession_no, filing_date, period_of_report
+                    FROM filings
+                    ORDER BY filing_date DESC, accession_no DESC
+                    """
+                ).fetchall()
         return [
             FilingRecord(
                 ticker=row[0],
@@ -611,27 +637,84 @@ class SecTruthStore:
 
     def get_stats(self, ticker: str | None = None) -> dict[str, int]:
         """Return counts of ingested filings, XBRL facts, and narrative chunks."""
-        if ticker is not None and ticker.strip():
-            clean_ticker = ticker.strip()
-            filings_count = self._duck.execute(
-                "SELECT COUNT(*) FROM filings WHERE UPPER(ticker) = UPPER(?)",
-                [clean_ticker],
-            ).fetchone()[0]
-            facts_count = self._duck.execute(
-                "SELECT COUNT(*) FROM xbrl_facts WHERE UPPER(ticker) = UPPER(?)",
-                [clean_ticker],
-            ).fetchone()[0]
-            chunks_count = self._sqlite.execute(
-                "SELECT COUNT(*) FROM narrative_chunks WHERE UPPER(ticker) = UPPER(?)",
-                (clean_ticker,),
-            ).fetchone()[0]
-        else:
-            filings_count = self._duck.execute("SELECT COUNT(*) FROM filings").fetchone()[0]
-            facts_count = self._duck.execute("SELECT COUNT(*) FROM xbrl_facts").fetchone()[0]
-            chunks_count = self._sqlite.execute("SELECT COUNT(*) FROM narrative_chunks").fetchone()[0]
+        with self._lock:
+            if ticker is not None and ticker.strip():
+                clean_ticker = ticker.strip()
+                filings_count = self._duck.execute(
+                    "SELECT COUNT(*) FROM filings WHERE UPPER(ticker) = UPPER(?)",
+                    [clean_ticker],
+                ).fetchone()[0]
+                facts_count = self._duck.execute(
+                    "SELECT COUNT(*) FROM xbrl_facts WHERE UPPER(ticker) = UPPER(?)",
+                    [clean_ticker],
+                ).fetchone()[0]
+                chunks_count = self._sqlite.execute(
+                    "SELECT COUNT(*) FROM narrative_chunks WHERE UPPER(ticker) = UPPER(?)",
+                    (clean_ticker,),
+                ).fetchone()[0]
+            else:
+                filings_count = self._duck.execute("SELECT COUNT(*) FROM filings").fetchone()[0]
+                facts_count = self._duck.execute("SELECT COUNT(*) FROM xbrl_facts").fetchone()[0]
+                chunks_count = self._sqlite.execute(
+                    "SELECT COUNT(*) FROM narrative_chunks"
+                ).fetchone()[0]
 
         return {
             "filings": int(filings_count),
             "xbrl_facts": int(facts_count),
             "narrative_chunks": int(chunks_count),
         }
+
+    def get_issuer_coverage(self) -> list[dict[str, Any]]:
+        """Return per-company SEC filing, XBRL fact, and narrative chunk coverage counts."""
+        with self._lock:
+            filing_rows = self._duck.execute(
+                """
+                SELECT
+                    UPPER(ticker) AS ticker,
+                    MIN(company_name) AS company_name,
+                    COUNT(*) AS filings_count,
+                    SUM(CASE WHEN UPPER(form_type) = '10-K' THEN 1 ELSE 0 END) AS ten_k_count,
+                    SUM(CASE WHEN UPPER(form_type) = '10-Q' THEN 1 ELSE 0 END) AS ten_q_count,
+                    SUM(CASE WHEN UPPER(form_type) = '8-K' THEN 1 ELSE 0 END) AS eight_k_count,
+                    MAX(period_of_report) AS latest_period_end,
+                    MAX(filing_date) AS latest_filing_date
+                FROM filings
+                GROUP BY UPPER(ticker)
+                ORDER BY filings_count DESC, UPPER(ticker) ASC
+                """
+            ).fetchall()
+
+            fact_rows = self._duck.execute(
+                """
+                SELECT UPPER(ticker) AS ticker, COUNT(*) AS facts_count
+                FROM xbrl_facts
+                GROUP BY UPPER(ticker)
+                """
+            ).fetchall()
+            fact_map = {str(r[0]): int(r[1]) for r in fact_rows}
+
+            chunk_rows = self._sqlite.execute(
+                """
+                SELECT UPPER(ticker) AS ticker, COUNT(*) AS chunks_count
+                FROM narrative_chunks
+                GROUP BY UPPER(ticker)
+                """
+            ).fetchall()
+            chunk_map = {str(row["ticker"]): int(row["chunks_count"]) for row in chunk_rows}
+
+        return [
+            {
+                "ticker": str(row[0]),
+                "company_name": str(row[1]),
+                "filings_count": int(row[2]),
+                "ten_k_count": int(row[3] or 0),
+                "ten_q_count": int(row[4] or 0),
+                "eight_k_count": int(row[5] or 0),
+                "latest_period_end": row[6].isoformat() if row[6] is not None else None,
+                "latest_filing_date": row[7].isoformat() if row[7] is not None else None,
+                "xbrl_facts_count": fact_map.get(str(row[0]), 0),
+                "narrative_chunks_count": chunk_map.get(str(row[0]), 0),
+            }
+            for row in filing_rows
+        ]

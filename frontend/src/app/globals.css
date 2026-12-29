@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-workspace: #F4F5F7;
+  --bg-panel: #FFFFFF;
+  --bg-subtle: #F9FAFB;
+  --bg-stage: #E9ECEF;
+  --border-hairline: #E4E6EB;
+  --text-primary: #111318;
+  --text-secondary: #5C6370;
+
+  --status-discrepancy-ink: #C81E3A;
+  --status-discrepancy-bg: #FEF2F4;
+  --status-discrepancy-border: rgba(200, 30, 58, 0.28);
+
+  --status-verified-ink: #0F766E;
+  --status-verified-bg: #F0FDFA;
+  --status-verified-border: rgba(15, 118, 110, 0.28);
+
+  --status-context-ink: #B45309;
+  --status-context-bg: #FFFBEB;
+  --status-context-border: rgba(180, 83, 9, 0.28);
+}
+
+.dark {
+  --bg-workspace: #0B0C0F;
+  --bg-panel: #121317;
+  --bg-subtle: #181A20;
+  --bg-stage: #08090B;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --text-primary: #F4F4F6;
+  --text-secondary: #8E929E;
+
+  --status-discrepancy-ink: #FB7185;
+  --status-discrepancy-bg: rgba(244, 63, 94, 0.12);
+  --status-discrepancy-border: rgba(251, 113, 133, 0.32);
+
+  --status-verified-ink: #34D399;
+  --status-verified-bg: rgba(16, 185, 129, 0.12);
+  --status-verified-border: rgba(52, 211, 153, 0.32);
+
+  --status-context-ink: #FBBF24;
+  --status-context-bg: rgba(245, 158, 11, 0.12);
+  --status-context-border: rgba(251, 191, 36, 0.32);
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body {
+  background-color: var(--bg-workspace);
+  color: var(--text-primary);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+/* Subtle custom scrollbars matching matte panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 134, 148, 0.25);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 134, 148, 0.45);
+}

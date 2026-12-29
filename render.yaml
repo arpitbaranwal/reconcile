@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: filingdiff-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENABLE_LIVE_UPLOAD
+        value: "false"
+      - key: CORS_ORIGINS
+        value: "https://your-vercel-app.vercel.app,http://localhost:3000"
+      - key: RUNTIME_DATA_URL
+        value: "https://github.com/your-org/reconcile/releases/download/v0.1.0/filingdiff-runtime-data.tar.gz"

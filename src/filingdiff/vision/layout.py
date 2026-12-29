@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -22,6 +23,9 @@ CROP_LABELS: frozenset[str] = frozenset(
     }
 )
 
+HEADER_CONTEXT_LABELS: frozenset[str] = frozenset({"title", "section_header", "page_header"})
+_NUMERIC_KPI_RE = re.compile(r"[\d$\u20ac\u00a3%]")
+
 
 class LayoutRegion(BaseModel):
     """Single detected layout region on a rendered investor slide."""
@@ -35,6 +39,9 @@ class LayoutRegion(BaseModel):
     bbox_px: list[int]
     crop_path: str | None = None
     crop_size: list[int] | None = None
+    crop_bbox_xyxy: list[float] | None = None
+    is_footnote_candidate: bool = False
+    is_kpi_callout: bool = False
     contained_native_text: str | None = None
 
 
@@ -55,6 +62,224 @@ def compute_box_iou(box_a: Sequence[float], box_b: Sequence[float]) -> float:
     area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
     union = area_a + area_b - inter
     return inter / union if union > 0.0 else 0.0
+
+
+def box_containment(inner_box: Sequence[float], outer_box: Sequence[float]) -> float:
+    """Compute fraction of ``inner_box`` area contained within ``outer_box``."""
+    ix1 = max(float(inner_box[0]), float(outer_box[0]))
+    iy1 = max(float(inner_box[1]), float(outer_box[1]))
+    ix2 = min(float(inner_box[2]), float(outer_box[2]))
+    iy2 = min(float(inner_box[3]), float(outer_box[3]))
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    inner_area = max(0.0, float(inner_box[2]) - float(inner_box[0])) * max(
+        0.0, float(inner_box[3]) - float(inner_box[1])
+    )
+    return inter / inner_area if inner_area > 0.0 else 0.0
+
+
+def compute_padded_crop_bbox(
+    bbox_px: Sequence[int],
+    slide_size: tuple[int, int],
+    padding_ratio: float = 0.015,
+) -> tuple[list[int], list[float]]:
+    """Expand ``bbox_px`` by slide-relative padding clamped to image bounds."""
+    img_w, img_h = slide_size
+    if img_w <= 0 or img_h <= 0:
+        raise ValueError("slide_size dimensions must be positive")
+    pad_x = round(padding_ratio * img_w)
+    pad_y = round(padding_ratio * img_h)
+    cx1 = max(0, int(bbox_px[0]) - pad_x)
+    cy1 = max(0, int(bbox_px[1]) - pad_y)
+    cx2 = min(img_w, int(bbox_px[2]) + pad_x)
+    cy2 = min(img_h, int(bbox_px[3]) + pad_y)
+    norm = [
+        round(cx1 / img_w, 6),
+        round(cy1 / img_h, 6),
+        round(cx2 / img_w, 6),
+        round(cy2 / img_h, 6),
+    ]
+    return [cx1, cy1, cx2, cy2], norm
+
+
+def is_extraction_crop_candidate(region: LayoutRegion) -> bool:
+    """Return True if ``region`` should be cropped for financial VLM extraction."""
+    return (
+        region.label in CROP_LABELS
+        or region.is_footnote_candidate
+        or region.is_kpi_callout
+    )
+
+
+def _is_corner_logo_picture(bbox_xyxy: Sequence[float]) -> bool:
+    """Identify small corner brand logos along top/bottom/left/right margins."""
+    x1, y1, x2, y2 = (float(v) for v in bbox_xyxy)
+    area_ratio = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    if area_ratio >= 0.025:
+        return False
+    near_h_edge = x1 <= 0.12 or x2 >= 0.88
+    near_v_edge = y1 <= 0.15 or y2 >= 0.85
+    return near_h_edge and near_v_edge
+
+
+def _is_kpi_section_header(
+    region: LayoutRegion,
+    higher_titles: Sequence[LayoutRegion],
+) -> bool:
+    """Identify numeric/KPI ``section_header`` callouts without duplicating slide titles."""
+    if region.label != "section_header":
+        return False
+    x1, y1, x2, y2 = region.bbox_xyxy
+    width = max(0.0, x2 - x1)
+    height = max(0.0, y2 - y1)
+    if any(
+        t.score > region.score and compute_box_iou(region.bbox_xyxy, t.bbox_xyxy) > 0.70
+        for t in higher_titles
+    ):
+        return False
+
+    if region.contained_native_text:
+        has_num = bool(_NUMERIC_KPI_RE.search(region.contained_native_text))
+        return has_num and (y1 >= 0.16 or width <= 0.25) and y2 <= 0.88
+
+    # Vision-only geometry fallback: compact mid-slide callout boxes (not speaker/divider headers).
+    return y1 >= 0.16 and y2 <= 0.88 and width <= 0.16 and height <= 0.25
+
+
+def _is_redundant_subregion(region: LayoutRegion, peers: Sequence[LayoutRegion]) -> bool:
+    """Return True if ``region`` is heavily contained inside a larger, equal/higher-score peer."""
+    r_area = max(0.0, region.bbox_xyxy[2] - region.bbox_xyxy[0]) * max(
+        0.0, region.bbox_xyxy[3] - region.bbox_xyxy[1]
+    )
+    for other in peers:
+        if other.region_id == region.region_id or other.score < region.score:
+            continue
+        o_area = max(0.0, other.bbox_xyxy[2] - other.bbox_xyxy[0]) * max(
+            0.0, other.bbox_xyxy[3] - other.bbox_xyxy[1]
+        )
+        if o_area < r_area:
+            continue
+        if (
+            compute_box_iou(region.bbox_xyxy, other.bbox_xyxy) > 0.70
+            or box_containment(region.bbox_xyxy, other.bbox_xyxy) > 0.85
+        ):
+            return True
+    return False
+
+
+def filter_financial_regions(
+    regions: list[LayoutRegion],
+    slide_size: tuple[int, int],
+) -> list[LayoutRegion]:
+    """Filter Heron layout detections to remove slide noise and promote KPI/footnote boxes."""
+    if slide_size[0] <= 0 or slide_size[1] <= 0:
+        raise ValueError("slide_size must be positive")
+
+    headers_for_overlap = [r for r in regions if r.label in {"section_header", "title"}]
+    title_regions = [r for r in regions if r.label == "title"]
+
+    stage1: list[LayoutRegion] = []
+    for region in regions:
+        x1, y1, x2, y2 = region.bbox_xyxy
+        area_ratio = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+
+        if region.label == "picture":
+            if (
+                area_ratio >= 0.85
+                or area_ratio < 0.0025
+                or _is_corner_logo_picture(region.bbox_xyxy)
+            ):
+                continue
+            overlapped_by_header = any(
+                hdr.score > region.score
+                and (
+                    compute_box_iou(region.bbox_xyxy, hdr.bbox_xyxy) > 0.65
+                    or box_containment(region.bbox_xyxy, hdr.bbox_xyxy) > 0.80
+                )
+                for hdr in headers_for_overlap
+            )
+            if overlapped_by_header:
+                continue
+
+        stage1.append(region)
+
+    # Deduplicate contained sub-tables/sub-pictures and text copies of footnotes/footers/charts.
+    kept_tables = [r for r in stage1 if r.label == "table"]
+    kept_pictures = [r for r in stage1 if r.label == "picture"]
+    kept_footers = [r for r in stage1 if r.label in {"footnote", "page_footer"}]
+
+    kept: list[LayoutRegion] = []
+    for region in stage1:
+        if region.label == "table" and _is_redundant_subregion(region, kept_tables):
+            continue
+        if region.label == "picture" and _is_redundant_subregion(region, kept_pictures):
+            continue
+
+        dup_of_footer = region.label == "text" and any(
+            compute_box_iou(region.bbox_xyxy, fn.bbox_xyxy) > 0.75
+            for fn in kept_footers
+        )
+        inside_visual_crop = region.label == "text" and any(
+            box_containment(region.bbox_xyxy, vis.bbox_xyxy) > 0.85
+            for vis in (*kept_tables, *kept_pictures)
+        )
+        is_fn = (
+            region.label == "text"
+            and region.bbox_xyxy[3] >= 0.84
+            and not dup_of_footer
+            and not inside_visual_crop
+        )
+        is_kpi = _is_kpi_section_header(region, title_regions)
+        kept.append(
+            region.model_copy(
+                update={
+                    "is_footnote_candidate": region.is_footnote_candidate or is_fn,
+                    "is_kpi_callout": region.is_kpi_callout or is_kpi,
+                }
+            )
+        )
+
+    return kept
+
+
+def is_financial_slide(regions: list[LayoutRegion]) -> bool:
+    """Return True if filtered regions indicate financial content rather than cover/divider."""
+    if not regions:
+        return False
+
+    has_structured_fin = any(
+        r.label in {"table", "key_value_region", "footnote", "caption"}
+        or r.is_footnote_candidate
+        or r.is_kpi_callout
+        for r in regions
+    )
+    if has_structured_fin:
+        return True
+
+    pic_areas = [
+        max(0.0, r.bbox_xyxy[2] - r.bbox_xyxy[0]) * max(0.0, r.bbox_xyxy[3] - r.bbox_xyxy[1])
+        for r in regions
+        if r.label == "picture"
+    ]
+    substantive_pics = [a for a in pic_areas if a >= 0.03]
+    text_regions = [r for r in regions if r.label == "text"]
+    total_text_area = sum(
+        max(0.0, r.bbox_xyxy[2] - r.bbox_xyxy[0]) * max(0.0, r.bbox_xyxy[3] - r.bbox_xyxy[1])
+        for r in text_regions
+    )
+
+    if substantive_pics:
+        has_title = any(r.label == "title" for r in regions)
+        has_footer = any(r.label == "page_footer" for r in regions)
+        looks_like_speaker_divider = (
+            has_title
+            and not has_footer
+            and total_text_area < 0.05
+            and len(text_regions) <= 4
+            and max(substantive_pics) <= 0.36
+        )
+        return not looks_like_speaker_divider
+
+    return total_text_area >= 0.06
 
 
 def scale_and_clamp_box(
@@ -138,14 +363,12 @@ def crop_region(
     src_img = Image.open(image_path).convert("RGB") if image is None else image
     try:
         img_w, img_h = src_img.size
-        pad_x = round(padding_ratio * img_w)
-        pad_y = round(padding_ratio * img_h)
-
-        x1, y1, x2, y2 = region.bbox_px
-        cx1 = max(0, x1 - pad_x)
-        cy1 = max(0, y1 - pad_y)
-        cx2 = min(img_w, x2 + pad_x)
-        cy2 = min(img_h, y2 + pad_y)
+        crop_px, _ = compute_padded_crop_bbox(
+            region.bbox_px,
+            (img_w, img_h),
+            padding_ratio=padding_ratio,
+        )
+        cx1, cy1, cx2, cy2 = crop_px
         if cx2 <= cx1 or cy2 <= cy1:
             raise ValueError(f"Invalid crop coordinates for region {region.region_id}")
 
