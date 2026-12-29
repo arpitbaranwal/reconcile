@@ -142,7 +142,7 @@ export function AccuracyView() {
       highlight: false,
     },
     {
-      label: "FilingDiff",
+      label: "Reconcile",
       sub: "Layout crops + DuckDB XBRL + Math Sandbox + Chart geometry",
       value: fdComb.verdict_accuracy,
       color: "var(--status-verified-ink)",
@@ -256,7 +256,7 @@ export function AccuracyView() {
         <div className="flex h-full flex-col justify-between rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-5">
           <div>
             <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-              FilingDiff vs. Standard AI
+              Reconcile vs. Standard AI
             </h2>
             <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
               Verdict accuracy across {data.dataset.combined_claims} real and simulated claims

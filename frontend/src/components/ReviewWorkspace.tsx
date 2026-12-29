@@ -32,10 +32,12 @@ import {
   DISCREPANCY_VERDICTS,
   formatSecFilingValue,
   formatSlideValue,
+  formatStakeholderSummary,
   formatVarianceSummary,
   formatWarningLabel,
   getSlideStatusBucket,
   getVerdictMeta,
+  humanizeCitationSnippet,
   humanizeCitationSource,
 } from "@/lib/verdict-meta";
 
@@ -276,6 +278,33 @@ export function ReviewWorkspace() {
     return firstDiscrepancy ?? slideFilteredClaims[0];
   }, [slideFilteredClaims, selectedClaimId]);
 
+  const overlayGroups = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        bbox: [number, number, number, number];
+        items: Array<{ claim: AuditedClaimItem; pinNum: number }>;
+      }
+    >();
+    slideFilteredClaims.forEach((claim, idx) => {
+      if (!claim.bbox_xyxy || claim.bbox_xyxy.length < 4) return;
+      const [x1, y1, x2, y2] = claim.bbox_xyxy;
+      const key = `${x1.toFixed(3)},${y1.toFixed(3)},${x2.toFixed(3)},${y2.toFixed(3)}`;
+      const existing = groups.get(key);
+      if (existing) {
+        existing.items.push({ claim, pinNum: idx + 1 });
+      } else {
+        groups.set(key, {
+          key,
+          bbox: [x1, y1, x2, y2],
+          items: [{ claim, pinNum: idx + 1 }],
+        });
+      }
+    });
+    return Array.from(groups.values());
+  }, [slideFilteredClaims]);
+
   const activeSlidePos = visibleSlides.findIndex(
     (s) => s.slide_index === effectiveSlideIndex,
   );
@@ -389,9 +418,9 @@ export function ReviewWorkspace() {
   };
 
   return (
-    <div className="flex flex-1 flex-col min-h-0">
+    <div className="flex flex-1 flex-col min-h-0 lg:overflow-hidden">
       {/* Context Sub-Bar (48px) */}
-      <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2 sm:px-6 lg:py-0 lg:h-[48px]">
+      <div className="shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2 sm:px-6 lg:py-0 lg:h-[48px]">
         <div className="mx-auto flex h-full max-w-[1760px] flex-wrap items-center justify-between gap-3">
           {/* Left: Mode Switch + Company / Scenario Selector */}
           <div className="flex flex-wrap items-center gap-3">
@@ -539,12 +568,12 @@ export function ReviewWorkspace() {
       ) : errorMsg ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-12 text-center">
           <p className="text-[14px] font-medium text-[var(--text-primary)]">
-            Unable to connect to the FilingDiff verification API
+            Unable to connect to the Reconcile verification API
           </p>
           <p className="text-[13px] text-[var(--text-secondary)]">{errorMsg}</p>
         </div>
       ) : (
-        <div className="mx-auto flex w-full max-w-[1760px] flex-1 flex-col lg:h-[calc(100vh-100px)] lg:flex-row lg:overflow-hidden">
+        <div className="mx-auto flex w-full max-w-[1760px] flex-1 min-h-0 flex-col lg:flex-row lg:overflow-hidden">
           {/* Zone 1: Slide Filmstrip Rail (80px) */}
           <aside
             aria-label="Slide filmstrip"
@@ -725,47 +754,108 @@ export function ReviewWorkspace() {
 
                   {showHighlights && (
                     <div className="pointer-events-none absolute inset-0">
-                      {slideFilteredClaims.map((claim, idx) => {
-                        if (!claim.bbox_xyxy) return null;
-                        const [x1, y1, x2, y2] = claim.bbox_xyxy;
-                        const meta = getVerdictMeta(claim.verdict);
-                        const isSelected = selectedClaim?.claim_id === claim.claim_id;
-                        const pinNum = idx + 1;
-                        const pinOutsideTop = y1 > 0.04;
+                      {overlayGroups.map((group) => {
+                        const [x1, y1, x2, y2] = group.bbox;
+                        const selectedInGroup = group.items.find(
+                          (it) => it.claim.claim_id === selectedClaim?.claim_id,
+                        );
+                        const isGroupSelected = Boolean(selectedInGroup);
+
+                        const priorityRank = (c: AuditedClaimItem): number => {
+                          const b = getVerdictMeta(c.verdict).bucket;
+                          return b === "discrepancy" ? 0 : b === "context" ? 1 : 2;
+                        };
+                        const primaryItem =
+                          selectedInGroup ??
+                          [...group.items].sort(
+                            (a, b) => priorityRank(a.claim) - priorityRank(b.claim),
+                          )[0];
+                        const boxMeta = getVerdictMeta(primaryItem.claim.verdict);
+                        const isTightBox = y2 - y1 < 0.08;
+                        const pinPositionClass =
+                          y1 > 0.05
+                            ? isTightBox
+                              ? "-top-1 left-0 -translate-y-full"
+                              : "-top-1 -left-0.5 -translate-y-full"
+                            : isTightBox
+                              ? "-bottom-1 left-0 translate-y-full"
+                              : "top-0.5 left-0.5";
+
+                        const handleBoxClick = () => {
+                          if (group.items.length === 1 || !selectedInGroup) {
+                            setSelectedClaimId(primaryItem.claim.claim_id);
+                          } else {
+                            const curIdx = group.items.findIndex(
+                              (it) => it.claim.claim_id === selectedInGroup.claim.claim_id,
+                            );
+                            const nextItem = group.items[(curIdx + 1) % group.items.length];
+                            setSelectedClaimId(nextItem.claim.claim_id);
+                          }
+                          setProofOpen(false);
+                        };
 
                         return (
-                          <button
-                            key={claim.claim_id}
-                            type="button"
-                            aria-label={`Figure ${pinNum}: ${claim.metric_name}`}
-                            onClick={() => {
-                              setSelectedClaimId(claim.claim_id);
-                              setProofOpen(false);
-                            }}
+                          <div
+                            key={group.key}
                             style={{
                               left: `${x1 * 100}%`,
                               top: `${y1 * 100}%`,
                               width: `${Math.max(0.015, x2 - x1) * 100}%`,
                               height: `${Math.max(0.02, y2 - y1) * 100}%`,
-                              borderColor: meta.cssColorVar,
-                              backgroundColor: isSelected ? meta.cssBgVar : "transparent",
+                              borderColor: boxMeta.cssColorVar,
+                              backgroundColor: isGroupSelected
+                                ? boxMeta.cssOverlayActiveBgVar
+                                : boxMeta.cssOverlayBgVar,
                             }}
-                            className={`pointer-events-auto absolute cursor-pointer rounded-[3px] border-[1.5px] transition-all focus:outline-none ${
-                              isSelected ? "z-20 ring-2 ring-offset-1" : "z-10 hover:opacity-100"
+                            className={`pointer-events-auto absolute rounded-[3px] border-[1.5px] transition-colors ${
+                              isGroupSelected ? "z-20 ring-1 ring-inset" : "z-10"
                             }`}
                           >
-                            <span
-                              style={{
-                                backgroundColor: meta.cssColorVar,
-                                color: "var(--bg-panel)",
-                              }}
-                              className={`absolute flex h-5 min-w-5 items-center justify-center rounded-full px-1 font-mono text-[10px] font-semibold tabular-nums shadow-xs ${
-                                pinOutsideTop ? "-top-2.5 -left-2.5" : "top-0.5 left-0.5"
-                              }`}
+                            <button
+                              type="button"
+                              aria-label={
+                                group.items.length === 1
+                                  ? `Figure ${primaryItem.pinNum}: ${primaryItem.claim.metric_name}`
+                                  : `Container with ${group.items.length} reported figures`
+                              }
+                              onClick={handleBoxClick}
+                              className="absolute inset-0 cursor-pointer focus:outline-none"
+                            />
+                            <div
+                              className={`pointer-events-auto absolute z-10 flex flex-wrap items-center gap-0.5 ${pinPositionClass}`}
                             >
-                              {pinNum}
-                            </span>
-                          </button>
+                              {group.items.map(({ claim: itemClaim, pinNum }) => {
+                                const itemMeta = getVerdictMeta(itemClaim.verdict);
+                                const isItemSelected = selectedClaim?.claim_id === itemClaim.claim_id;
+                                return (
+                                  <button
+                                    key={itemClaim.claim_id}
+                                    type="button"
+                                    aria-label={`Select figure ${pinNum}: ${itemClaim.metric_name}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedClaimId(itemClaim.claim_id);
+                                      setProofOpen(false);
+                                    }}
+                                    style={{
+                                      backgroundColor:
+                                        isItemSelected || group.items.length === 1
+                                          ? itemMeta.cssColorVar
+                                          : "var(--bg-panel)",
+                                      color:
+                                        isItemSelected || group.items.length === 1
+                                          ? "var(--bg-panel)"
+                                          : itemMeta.cssColorVar,
+                                      borderColor: itemMeta.cssColorVar,
+                                    }}
+                                    className="flex h-5 min-w-5 cursor-pointer items-center justify-center rounded-full border px-1 font-mono text-[10px] font-semibold tabular-nums shadow-xs transition-transform hover:scale-105"
+                                  >
+                                    {pinNum}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
@@ -830,7 +920,7 @@ export function ReviewWorkspace() {
           {/* Zone 3: Verification Inspector (440px-460px) */}
           <aside
             aria-label="Verification inspector"
-            className="w-full shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:w-[440px] xl:w-[460px] lg:overflow-y-auto lg:border-l lg:border-t-0"
+            className="w-full shrink-0 overflow-x-hidden border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:w-[440px] xl:w-[460px] lg:overflow-y-auto lg:border-l lg:border-t-0"
           >
             {/* Section 1: Reported Figures Table */}
             <div className="border-b border-[var(--border-hairline)] p-4">
@@ -846,7 +936,7 @@ export function ReviewWorkspace() {
               {slideFilteredClaims.length === 0 ? (
                 <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-4 text-[12px] text-[var(--text-secondary)]">
                   {slideAllClaims.length === 0
-                    ? "No financial claims detected on this cover or section slide."
+                    ? "No auditable filing figures on this slide."
                     : "No figures on this slide match the active status filter."}
                 </div>
               ) : (
@@ -919,7 +1009,7 @@ export function ReviewWorkspace() {
 
             {/* Section 2: Selected Figure Detail */}
             {selectedClaim && (
-              <div className="p-4">
+              <div className="min-w-0 p-4">
                 {(() => {
                   const meta = getVerdictMeta(selectedClaim.verdict);
                   return (
@@ -953,13 +1043,13 @@ export function ReviewWorkspace() {
                         )}
                       </div>
 
-                      <h3 className="mt-3 text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                      <h3 className="mt-3 min-w-0 break-words [overflow-wrap:anywhere] text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
                         {selectedClaim.metric_name}
                         {selectedClaim.period_label ? ` · ${selectedClaim.period_label}` : ""}
                       </h3>
 
-                      <p className="mt-1.5 text-[13px] leading-[1.55] text-[var(--text-secondary)]">
-                        {selectedClaim.rationale}
+                      <p className="mt-1.5 min-w-0 break-words [overflow-wrap:anywhere] text-[13px] leading-[1.55] text-[var(--text-secondary)]">
+                        {formatStakeholderSummary(selectedClaim)}
                       </p>
 
                       {selectedClaim.warnings.length > 0 && (
@@ -982,26 +1072,26 @@ export function ReviewWorkspace() {
 
                       {/* Side-by-Side Comparison */}
                       <div className="mt-4 grid grid-cols-2 divide-x divide-[var(--border-hairline)] rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-                        <div className="p-3">
+                        <div className="min-w-0 p-3">
                           <div className="text-[11px] font-medium text-[var(--text-secondary)]">
                             Slide Figure
                           </div>
-                          <div className="mt-1 font-mono text-[18px] font-semibold tabular-nums text-[var(--text-primary)]">
+                          <div className="mt-1 break-words [overflow-wrap:anywhere] font-mono text-[18px] font-semibold tabular-nums text-[var(--text-primary)]">
                             {formatSlideValue(selectedClaim)}
                           </div>
-                          <div className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
+                          <div className="mt-0.5 break-words [overflow-wrap:anywhere] text-[11px] text-[var(--text-secondary)]">
                             {selectedClaim.raw_text}
                           </div>
                         </div>
 
-                        <div className="p-3">
+                        <div className="min-w-0 p-3">
                           <div className="text-[11px] font-medium text-[var(--text-secondary)]">
                             SEC Filing
                           </div>
-                          <div className="mt-1 font-mono text-[18px] font-semibold tabular-nums text-[var(--text-primary)]">
+                          <div className="mt-1 break-words [overflow-wrap:anywhere] font-mono text-[18px] font-semibold tabular-nums text-[var(--text-primary)]">
                             {formatSecFilingValue(selectedClaim)}
                           </div>
-                          <div className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
+                          <div className="mt-0.5 break-words [overflow-wrap:anywhere] text-[11px] text-[var(--text-secondary)]">
                             {selectedClaim.xbrl_accession_no
                               ? `Filing ${selectedClaim.xbrl_accession_no}`
                               : meta.verificationMethod}
@@ -1010,10 +1100,10 @@ export function ReviewWorkspace() {
                       </div>
 
                       {/* Variance Strip */}
-                      <div className="mt-2.5 flex items-center justify-between rounded-md border border-[var(--border-hairline)] px-3 py-2 text-[12px]">
-                        <span className="text-[var(--text-secondary)]">Variance / Basis</span>
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] px-3 py-2 text-[12px]">
+                        <span className="shrink-0 text-[var(--text-secondary)]">Variance / Basis</span>
                         <span
-                          className="font-mono font-medium tabular-nums"
+                          className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono font-medium tabular-nums"
                           style={{ color: meta.cssColorVar }}
                         >
                           {formatVarianceSummary(selectedClaim)}
@@ -1021,7 +1111,7 @@ export function ReviewWorkspace() {
                       </div>
 
                       {/* Source Evidence */}
-                      <div className="mt-4">
+                      <div className="mt-4 min-w-0">
                         <h4 className="mb-2 text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
                           Source Evidence
                         </h4>
@@ -1029,17 +1119,17 @@ export function ReviewWorkspace() {
                           {selectedClaim.citations.map((cit, cidx) => (
                             <div
                               key={`${cit.source_type}-${cidx}`}
-                              className="flex items-start gap-2.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2"
+                              className="flex min-w-0 items-start gap-2.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2"
                             >
-                              <div className="mt-0.5">
+                              <div className="mt-0.5 shrink-0">
                                 <CitationIcon sourceType={cit.source_type} />
                               </div>
                               <div className="min-w-0 flex-1">
-                                <div className="text-[12px] font-medium text-[var(--text-primary)]">
+                                <div className="break-words [overflow-wrap:anywhere] text-[12px] font-medium text-[var(--text-primary)]">
                                   {humanizeCitationSource(cit)}
                                 </div>
-                                <div className="mt-0.5 text-[11px] leading-[1.45] text-[var(--text-secondary)]">
-                                  {cit.snippet}
+                                <div className="mt-0.5 break-words [overflow-wrap:anywhere] text-[11px] leading-[1.45] text-[var(--text-secondary)]">
+                                  {humanizeCitationSnippet(cit, selectedClaim)}
                                 </div>
                               </div>
                             </div>
@@ -1057,7 +1147,7 @@ export function ReviewWorkspace() {
                         >
                           <span>Inspect calculation proof &amp; XBRL concept</span>
                           <ChevronDown
-                            className={`h-4 w-4 transition-transform ${
+                            className={`h-4 w-4 shrink-0 transition-transform ${
                               proofOpen ? "rotate-180" : ""
                             }`}
                           />
@@ -1066,17 +1156,17 @@ export function ReviewWorkspace() {
                         {proofOpen && (
                           <div className="space-y-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 font-mono text-[11px] text-[var(--text-secondary)]">
                             {selectedClaim.xbrl_concept && (
-                              <div className="flex items-center justify-between gap-2">
-                                <span>XBRL Concept</span>
-                                <span className="text-[var(--text-primary)]">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="shrink-0">XBRL Concept</span>
+                                <span className="min-w-0 break-all text-right text-[var(--text-primary)]">
                                   {selectedClaim.xbrl_concept}
                                 </span>
                               </div>
                             )}
                             {selectedClaim.xbrl_accession_no && (
-                              <div className="flex items-center justify-between gap-2">
-                                <span>Accession No.</span>
-                                <span className="text-[var(--text-primary)]">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="shrink-0">Accession No.</span>
+                                <span className="min-w-0 break-all text-right text-[var(--text-primary)]">
                                   {selectedClaim.xbrl_accession_no}
                                 </span>
                               </div>
@@ -1087,13 +1177,21 @@ export function ReviewWorkspace() {
                                 {selectedClaim.hops_used}
                               </span>
                             </div>
+                            <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2">
+                              <div className="text-[10px] uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                                Engine Rationale
+                              </div>
+                              <div className="mt-1 break-words [overflow-wrap:anywhere] font-sans text-[11px] leading-[1.45] text-[var(--text-primary)]">
+                                {selectedClaim.rationale}
+                              </div>
+                            </div>
                             {selectedClaim.python_proof && (
                               <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2">
                                 <div className="text-[10px] uppercase tracking-[0.04em] text-[var(--text-secondary)]">
                                   AST Math Sandbox Proof (
                                   {selectedClaim.python_proof.passed ? "passed" : "failed"})
                                 </div>
-                                <div className="mt-1 text-[var(--text-primary)]">
+                                <div className="mt-1 break-words [overflow-wrap:anywhere] text-[var(--text-primary)]">
                                   expr: {selectedClaim.python_proof.expression}
                                 </div>
                                 <div className="mt-0.5 break-all">
@@ -1107,9 +1205,9 @@ export function ReviewWorkspace() {
                               </div>
                             )}
                             {selectedClaim.bbox_xyxy && (
-                              <div className="flex items-center justify-between gap-2">
-                                <span>bbox_xyxy</span>
-                                <span className="text-[var(--text-primary)]">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="shrink-0">bbox_xyxy</span>
+                                <span className="min-w-0 break-all text-right text-[var(--text-primary)]">
                                   [{selectedClaim.bbox_xyxy.map((n) => n.toFixed(3)).join(", ")}]
                                 </span>
                               </div>

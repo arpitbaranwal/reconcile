@@ -1,4 +1,4 @@
-# FilingDiff Benchmarks & Ablation Report
+# Reconcile Benchmarks & Ablation Report
 
 ## 1. Dataset & Methodology
 
@@ -39,7 +39,7 @@ Evaluated on 18 realistic reconciliation queries (`evals/retrieval_eval_v1.jsonl
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Baseline A (Naive Text RAG) | 20/27 | 0.741 | 0.741 | 0.407 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 | Baseline B (Full-Slide VLM) | 27/27 | 1.000 | 1.000 | 0.556 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
-| FilingDiff (Track A+B+C) | 27/27 | 1.000 | 1.000 | 1.000 | 0.000 | 0.000 | 0.000 | 0.029 | 0.981 |
+| Reconcile (Track A+B+C) | 27/27 | 1.000 | 1.000 | 1.000 | 0.000 | 0.000 | 0.000 | 0.029 | 0.981 |
 
 ### 3.2 Combined Real + Perturbed Claims (`golden_v1_with_perturb.jsonl`, 42 claims)
 
@@ -47,11 +47,11 @@ Evaluated on 18 realistic reconciliation queries (`evals/retrieval_eval_v1.jsonl
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Baseline A (Naive Text RAG) | 25/42 | 0.595 | 0.595 | 0.262 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 | Baseline B (Full-Slide VLM) | 41/42 | 0.976 | 0.976 | 0.429 | 1.000 | 0.077 | 0.143 | 0.000 | 0.000 | 0.000 |
-| FilingDiff (Track A+B+C) | 42/42 | 1.000 | 1.000 | 0.976 | 1.000 | 0.923 | 0.960 | 0.000 | 0.071 | 0.975 |
+| Reconcile (Track A+B+C) | 42/42 | 1.000 | 1.000 | 0.976 | 1.000 | 0.923 | 0.960 | 0.000 | 0.071 | 0.975 |
 
 ### 3.3 Perturbation Category Breakdown
 
-| Perturbation Category | Baseline A Hits (Exact) | Baseline B Hits (Exact) | FilingDiff Hits (Exact) |
+| Perturbation Category | Baseline A Hits (Exact) | Baseline B Hits (Exact) | Reconcile Hits (Exact) |
 | --- | ---: | ---: | ---: |
 | `digit_mutation` | 0/6 (exact 0/6) | 1/6 (exact 1/6) | 6/6 (exact 6/6) |
 | `strip_non_gaap_label` | 0/5 (exact 0/5) | 0/5 (exact 0/5) | 4/5 (exact 4/5) |
@@ -64,7 +64,7 @@ Evaluated on 18 realistic reconciliation queries (`evals/retrieval_eval_v1.jsonl
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Baseline A (Naive Text RAG) | 29 | 25 | 58,620 | 30,838 | 89,458 | 0 | 174,538.5 |
 | Baseline B (Full-Slide VLM) | 29 | 29 | 78,409 | 42,765 | 121,174 | 0 | 379,823.9 |
-| FilingDiff (Track A+B+C) | 29 | 28 | 224,869 | 65,376 | 290,245 | 0 | 641,280.2 |
+| Reconcile (Track A+B+C) | 29 | 28 | 224,869 | 65,376 | 290,245 | 0 | 641,280.2 |
 
 ## 4. Concrete Engineering Failure Post-Mortems
 

@@ -1,8 +1,8 @@
-# FilingDiff
+# Reconcile
 
 **Multimodal Visual-Numerical Auditing of Corporate Investor Presentations against SEC EDGAR Filings.**
 
-FilingDiff extracts structured claims, tables, KPI cards, and bar charts from corporate earnings slide decks and reconciles every figure deterministically against structured SEC XBRL financial statements (`10-K`/`10-Q`), MD&A / Exhibit 99.1 disclosures (`8-K`), and chart baseline geometry.
+Reconcile extracts structured claims, tables, KPI cards, and bar charts from corporate earnings slide decks and reconciles every figure deterministically against structured SEC XBRL financial statements (`10-K`/`10-Q`), MD&A / Exhibit 99.1 disclosures (`8-K`), and chart baseline geometry.
 
 ---
 
@@ -57,9 +57,9 @@ Measured across **4 public issuers** (`AAPL`, `NVDA`, `META`, `CRM`), **35 SEC f
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Baseline A** (Naive Text RAG) | 25 / 42 | 0.595 | 0.262 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 | **Baseline B** (Full-Slide VLM) | 41 / 42 | 0.976 | 0.429 | 1.000 | 0.077 | 0.143 | 0.000 | 0.000 |
-| **FilingDiff** (Track A+B+C) | **42 / 42** | **1.000** | **0.976** | **1.000** | **0.923** | **0.960** | **0.000** | **0.975** |
+| **Reconcile** (Track A+B+C) | **42 / 42** | **1.000** | **0.976** | **1.000** | **0.923** | **0.960** | **0.000** | **0.975** |
 
-- **Real Golden Subset (`27` claims):** FilingDiff achieved **1.000** (`27/27`) verdict accuracy with **0.000** false alarms and **0.981** region containment (vs. **0.407** Baseline A and **0.556** Baseline B).
+- **Real Golden Subset (`27` claims):** Reconcile achieved **1.000** (`27/27`) verdict accuracy with **0.000** false alarms and **0.981** region containment (vs. **0.407** Baseline A and **0.556** Baseline B).
 - **Perturbation Category Catch Rate:** Altered financial figures **6/6**, Missing Non-GAAP labels **4/5**, Truncated Y-axis bar charts **2/2**, Unmodified clean charts **2/2** (`0` false positives).
 
 ### Visual Appendix & KPI Slide Retrieval (`18` Queries)
@@ -120,7 +120,7 @@ Open `http://localhost:3000`:
 
 ## Zero-Cost Cloud Deployment (Render Free + Vercel Hobby)
 
-FilingDiff deploys with **$0 infrastructure cost** by separating static/read-only runtime data from GPU/ONNX build weights:
+Reconcile deploys with **$0 infrastructure cost** by separating static/read-only runtime data from GPU/ONNX build weights:
 
 1. **Build & Host the Minimal Runtime Data Bundle (`~23.8 MB`):**
    ```powershell

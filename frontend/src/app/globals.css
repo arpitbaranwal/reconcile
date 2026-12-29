@@ -14,14 +14,20 @@
   --status-discrepancy-ink: #C81E3A;
   --status-discrepancy-bg: #FEF2F4;
   --status-discrepancy-border: rgba(200, 30, 58, 0.28);
+  --overlay-discrepancy-bg: rgba(200, 30, 58, 0.03);
+  --overlay-discrepancy-bg-active: rgba(200, 30, 58, 0.08);
 
   --status-verified-ink: #0F766E;
   --status-verified-bg: #F0FDFA;
   --status-verified-border: rgba(15, 118, 110, 0.28);
+  --overlay-verified-bg: rgba(15, 118, 110, 0.03);
+  --overlay-verified-bg-active: rgba(15, 118, 110, 0.08);
 
   --status-context-ink: #B45309;
   --status-context-bg: #FFFBEB;
   --status-context-border: rgba(180, 83, 9, 0.28);
+  --overlay-context-bg: rgba(180, 83, 9, 0.03);
+  --overlay-context-bg-active: rgba(180, 83, 9, 0.08);
 }
 
 .dark {
@@ -36,14 +42,20 @@
   --status-discrepancy-ink: #FB7185;
   --status-discrepancy-bg: rgba(244, 63, 94, 0.12);
   --status-discrepancy-border: rgba(251, 113, 133, 0.32);
+  --overlay-discrepancy-bg: rgba(251, 113, 133, 0.03);
+  --overlay-discrepancy-bg-active: rgba(251, 113, 133, 0.08);
 
   --status-verified-ink: #34D399;
   --status-verified-bg: rgba(16, 185, 129, 0.12);
   --status-verified-border: rgba(52, 211, 153, 0.32);
+  --overlay-verified-bg: rgba(52, 211, 153, 0.03);
+  --overlay-verified-bg-active: rgba(52, 211, 153, 0.08);
 
   --status-context-ink: #FBBF24;
   --status-context-bg: rgba(245, 158, 11, 0.12);
   --status-context-border: rgba(251, 191, 36, 0.32);
+  --overlay-context-bg: rgba(251, 191, 36, 0.03);
+  --overlay-context-bg-active: rgba(251, 191, 36, 0.08);
 }
 
 @theme inline {

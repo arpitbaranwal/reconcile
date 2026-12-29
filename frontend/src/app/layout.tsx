@@ -16,7 +16,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FilingDiff — SEC Presentation Verification",
+  title: "Reconcile — SEC Presentation Verification",
   description:
     "Institutional multimodal verification of investor presentation claims against SEC EDGAR filings.",
 };
@@ -37,9 +37,9 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-full flex flex-col bg-[var(--bg-workspace)] text-[var(--text-primary)]">
+      <body className="min-h-full lg:h-screen flex flex-col lg:overflow-hidden bg-[var(--bg-workspace)] text-[var(--text-primary)]">
         <AppHeader />
-        <div className="flex-1 flex flex-col min-h-0">{children}</div>
+        <div className="flex-1 flex flex-col min-h-0 lg:overflow-y-auto">{children}</div>
       </body>
     </html>
   );

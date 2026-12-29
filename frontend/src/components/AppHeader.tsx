@@ -2,9 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { fetchHealth } from "@/lib/api";
 
 const NAV_ITEMS = [
   { href: "/", label: "Review" },
@@ -14,45 +12,6 @@ const NAV_ITEMS = [
 
 export function AppHeader() {
   const pathname = usePathname();
-  const [apiState, setApiState] = useState<"checking" | "waking" | "ready" | "offline">("checking");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchHealth({
-      signal: controller.signal,
-      onColdStartRetry: () => {
-        if (!controller.signal.aborted) {
-          setApiState("waking");
-        }
-      },
-    })
-      .then((res) => {
-        setApiState(res.status === "ok" ? "ready" : "offline");
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setApiState("offline");
-        }
-      });
-    return () => controller.abort();
-  }, [pathname]);
-
-  const statusText =
-    apiState === "ready"
-      ? "Ready"
-      : apiState === "waking"
-        ? "Waking..."
-        : apiState === "offline"
-          ? "Offline"
-          : "Connecting";
-  const dotColor =
-    apiState === "ready"
-      ? "var(--status-verified-ink)"
-      : apiState === "waking"
-        ? "var(--status-context-ink)"
-        : apiState === "offline"
-          ? "var(--status-discrepancy-ink)"
-          : "var(--text-secondary)";
 
   return (
     <header className="sticky top-0 z-30 h-[52px] shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 sm:px-6">
@@ -79,7 +38,7 @@ export function AppHeader() {
             </svg>
           </span>
           <span className="text-[15px] font-semibold tracking-[-0.015em]">
-            FilingDiff
+            Reconcile
           </span>
         </Link>
 
@@ -106,17 +65,7 @@ export function AppHeader() {
           })}
         </nav>
 
-        <div className="flex items-center gap-3">
-          <div
-            className="hidden sm:flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-secondary)]"
-            title="FastAPI verification service readiness"
-          >
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: dotColor }}
-            />
-            <span>{statusText}</span>
-          </div>
+        <div className="flex items-center">
           <ThemeToggle />
         </div>
       </div>

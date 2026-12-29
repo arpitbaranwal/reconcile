@@ -1,4 +1,4 @@
-"""FastAPI application factory and REST + SSE route definitions for FilingDiff."""
+"""FastAPI application factory and REST + SSE route definitions for Reconcile."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
             service.shutdown()
 
     application = FastAPI(
-        title="FilingDiff API",
+        title="Reconcile API",
         version=resolved.version,
         description="Visual-numerical SEC presentation reconciliation & LLMOps API.",
         lifespan=lifespan,

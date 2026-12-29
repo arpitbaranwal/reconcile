@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: filingdiff-api
+    name: reconcile-api
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile

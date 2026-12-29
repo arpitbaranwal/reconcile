@@ -739,7 +739,7 @@ class ReconciliationEngine:
                         if proof_8k is not None:
                             app_proof = proof_8k
 
-                    if claim.is_explicitly_labeled_non_gaap:
+                    if claim.is_explicitly_labeled_non_gaap or canonical == "free cash flow":
                         return {
                             "hops_used": hop,
                             "trace_events": trace,
@@ -779,7 +779,7 @@ class ReconciliationEngine:
                             accession_no=chunk_8k.accession_no,
                         ).model_dump()
                     )
-                    if claim.is_explicitly_labeled_non_gaap:
+                    if claim.is_explicitly_labeled_non_gaap or canonical == "free cash flow":
                         return {
                             "hops_used": hop,
                             "trace_events": trace,
@@ -830,9 +830,15 @@ class ReconciliationEngine:
                 denominator=llm_res.denominator,
             )
             if proof.passed and _value_matches_claim(llm_res.non_gaap_total, claim):
+                canonical_llm, _ = _canonicalize_metric_key(
+                    claim.metric_name, claim.raw_text, unit=claim.unit
+                )
                 verdict: VerdictClass = (
                     "RECONCILED_NON_GAAP"
-                    if claim.is_explicitly_labeled_non_gaap
+                    if (
+                        claim.is_explicitly_labeled_non_gaap
+                        or canonical_llm == "free cash flow"
+                    )
                     else "UNRECONCILED_NON_GAAP"
                 )
                 return {

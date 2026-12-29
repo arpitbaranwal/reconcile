@@ -142,6 +142,10 @@ _DISAGGREGATED_REVENUE_KEYWORDS = (
     "subscription",
     "other revenue",
     "other ",
+    "informatica",
+    "mulesoft",
+    "tableau",
+    "slack",
 )
 
 _YOY_GROWTH_TOKENS = ("yoy", "y/y", "year-over-year", "year over year", "growth", "change", "q/q")
@@ -807,6 +811,39 @@ class XBRLMatcher:
         )
         if fact is None:
             return XBRLMatchResult(status="NOT_IN_XBRL", rationale=f"No XBRL fact for {canonical}")
+
+        if base_unit in {"PERCENT", "BPS"}:
+            rev_fact = self._find_fact(
+                clean_ticker, "revenue", intent, segment_member, intent.min_days, intent.max_days
+            )
+            if rev_fact is not None and rev_fact.numeric_value != 0 and base_unit == "PERCENT":
+                proof = verify_ratio(
+                    fact.numeric_value, rev_fact.numeric_value, base_val, tolerance_pct=0.75
+                )
+                if proof.passed:
+                    return XBRLMatchResult(
+                        status=(
+                            "VERIFIED_MATCH"
+                            if (proof.residual or 0.0) <= 0.15
+                            else "BENIGN_ROUNDING"
+                        ),
+                        xbrl_value=proof.computed_value,
+                        xbrl_concept=f"{fact.concept}/{rev_fact.concept}",
+                        xbrl_accession_no=fact.accession_no,
+                        fact=fact,
+                        proof=proof,
+                        rationale=(
+                            f"Computed {canonical} % of revenue = {proof.computed_value:.2f}% "
+                            f"({fact.concept} / {rev_fact.concept})"
+                        ),
+                    )
+            return XBRLMatchResult(
+                status="NOT_IN_XBRL",
+                rationale=(
+                    f"Unit mismatch guard: skipping direct {base_unit} vs. USD comparison "
+                    f"for {canonical} ({fact.concept})"
+                ),
+            )
 
         compare_val = abs(base_val) if (canonical == "capex" and fact.numeric_value > 0 and base_val < 0) else base_val
 

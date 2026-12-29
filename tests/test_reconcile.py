@@ -411,3 +411,48 @@ def test_disaggregated_revenue_does_not_match_consolidated_total(tmp_path: Path)
         assert rounding_verdict == "BENIGN_ROUNDING"
         assert rounding_proof.passed is True
         assert rounding_proof.residual == 34_000_000.0
+
+
+def test_percent_claim_and_subsidiary_revenue_guards(tmp_path: Path) -> None:
+    """PERCENT claims must not compare against raw USD facts; acquired entities must abstain."""
+    with _seed_store(tmp_path) as store:
+        matcher = XBRLMatcher(store)
+        retriever = HybridRetriever(
+            store,
+            slides_dir=tmp_path / "slides",
+            extractions_dir=tmp_path / "extractions",
+            enable_visual=False,
+        )
+        engine = ReconciliationEngine(
+            matcher=matcher,
+            retriever=retriever,
+            max_hops=2,
+            enable_llm_hop2=False,
+            reconcile_cache_dir=tmp_path / "reconcile_cache",
+        )
+
+        # (1) Subsidiary / acquired-entity revenue must never compare to consolidated revenue.
+        sub_claim = _make_claim(
+            "c_informatica",
+            metric="Revenue",
+            raw="Informatica Total Revenue Q3'27 $470M",
+            val=470.0,
+            scale="MILLION",
+            basis="GAAP",
+        )
+        sub_verdict = engine.reconcile_claim(sub_claim)
+        assert sub_verdict.verdict == "OUT_OF_FILING_SCOPE"
+        assert sub_verdict.xbrl_value is None
+
+        # (2) PERCENT claim must never trigger ARITHMETIC_ERROR against a raw USD fact.
+        pct_claim = _make_claim(
+            "c_cogs_pct",
+            metric="Cost of Revenue",
+            raw="Cost of Revenue Q3 2026 21%",
+            val=21.0,
+            unit="PERCENT",
+            scale="PERCENT",
+            basis="GAAP",
+        )
+        pct_verdict = engine.reconcile_claim(pct_claim)
+        assert pct_verdict.verdict != "ARITHMETIC_ERROR"
