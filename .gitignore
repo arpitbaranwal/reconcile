@@ -1,0 +1,25 @@
+# Environment and secrets
+.env
+
+# Virtual environments
+.venv/
+
+# Python artifacts
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+build/
+dist/
+
+# DuckDB databases
+*.duckdb
+*.duckdb.wal
+
+# Caches
+.pytest_cache/
+.ruff_cache/
+
+# Local data
+data/
