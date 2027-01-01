@@ -1,8 +1,10 @@
 "use client";
 
-import { ArrowRight, Play, RefreshCw } from "lucide-react";
+import { ArrowRight, Play, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { UploadCompareModal } from "@/components/UploadCompareModal";
 import {
   COLD_START_NOTICE,
   fetchDecks,
@@ -43,6 +45,7 @@ function countDiscrepancies(deck: DeckSummary | undefined): number {
 }
 
 export function FilingsView() {
+  const router = useRouter();
   const [coverage, setCoverage] = useState<FilingsCoverageResponse | null>(null);
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -51,6 +54,7 @@ export function FilingsView() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [wakingNotice, setWakingNotice] = useState<string | null>(null);
   const [runningSample, setRunningSample] = useState<boolean>(false);
+  const [compareOpen, setCompareOpen] = useState<boolean>(false);
 
   const esRef = useRef<EventSource | null>(null);
 
@@ -220,15 +224,31 @@ export function FilingsView() {
             Live coverage across SEC EDGAR filings, deck audits, and runtime diagnostics
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleRefresh}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={!health?.live_upload_enabled}
+            title={
+              health?.live_upload_enabled
+                ? "Upload a PDF deck and verify against any US public company"
+                : "Live uploads disabled on this deployment"
+            }
+            onClick={() => setCompareOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Compare Company</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {/* 4-Column Coverage Strip */}
@@ -533,6 +553,15 @@ export function FilingsView() {
           </div>
         </div>
       </section>
+
+      <UploadCompareModal
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        onAuditComplete={(payload) => {
+          setCompareOpen(false);
+          router.push(`/?deck=${encodeURIComponent(payload.deck_id)}`);
+        }}
+      />
     </div>
   );
 }

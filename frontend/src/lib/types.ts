@@ -268,3 +268,43 @@ export interface BenchmarksResponse {
   >;
   wall_clock_sec: number;
 }
+
+export interface TickerMatchItem {
+  ticker: string;
+  title: string;
+  cik_str: string;
+}
+
+export interface TickerSearchResponse {
+  query: string;
+  results: TickerMatchItem[];
+}
+
+export interface ThumbnailPreviewItem {
+  slide_index: number;
+  width: number;
+  height: number;
+  data_url: string;
+}
+
+export interface InspectPdfResponse {
+  draft_id: string;
+  page_count: number;
+  thumbnails: ThumbnailPreviewItem[];
+}
+
+export interface SessionDeleteResponse {
+  deleted: boolean;
+  session_id: string;
+}
+
+export interface LiveAuditCompletePayload {
+  session_id: string;
+  deck_id: string;
+  ticker: string;
+  company_name: string;
+  total_claims: number;
+  verdict_counts: Record<string, number>;
+  high_severity_count: number;
+  slides_processed: number;
+}

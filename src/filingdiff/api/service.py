@@ -32,6 +32,14 @@ from filingdiff.api.schemas import (
     UploadAuditResponse,
 )
 from filingdiff.deck.render import DeckManifest, SlideManifestEntry
+from filingdiff.ingest.live_edgar import LiveSecEdgarClient
+from filingdiff.ingest.live_upload import (
+    LiveUploadConfig,
+    LiveUploadError,
+    LiveUploadManager,
+    default_uploads_dir,
+    parse_session_deck_id,
+)
 from filingdiff.ops.tracing import DEFAULT_TELEMETRY_PATH, AuditTracer
 from filingdiff.reconcile.graph import ReconciliationEngine
 from filingdiff.reconcile.hybrid_retrieval import HybridRetriever
@@ -92,17 +100,27 @@ class ApiSettings:
     enable_live_upload: bool = False
     cors_origins: tuple[str, ...] = field(default=DEFAULT_CORS_ORIGINS)
     version: str = field(default_factory=_get_package_version)
+    live_uploads_root: Path = field(default_factory=default_uploads_dir)
+    max_upload_mb: int = 15
+    max_live_slides_per_run: int = 5
+    session_ttl_seconds: int = 3600
+    max_active_sessions: int = 5
+    live_rate_limit_per_hour: int = 5
 
     @classmethod
     def from_env(cls) -> ApiSettings:
         """Build ``ApiSettings`` cleanly from process environment variables."""
+        live_cfg = LiveUploadConfig.from_env()
         return cls(
             qdrant_url=os.environ.get("QDRANT_URL", "http://localhost:6333").strip(),
-            enable_live_upload=_parse_bool_env(
-                os.environ.get("ENABLE_LIVE_UPLOAD"),
-                default=False,
-            ),
+            enable_live_upload=live_cfg.enable_live_upload,
             cors_origins=_parse_cors_origins(os.environ.get("CORS_ORIGINS")),
+            live_uploads_root=live_cfg.uploads_root,
+            max_upload_mb=live_cfg.max_upload_mb,
+            max_live_slides_per_run=live_cfg.max_live_slides_per_run,
+            session_ttl_seconds=live_cfg.session_ttl_seconds,
+            max_active_sessions=live_cfg.max_active_sessions,
+            live_rate_limit_per_hour=live_cfg.rate_limit_per_hour,
         )
 
 
@@ -114,7 +132,13 @@ def _format_sse(event: str, payload: dict[str, Any]) -> str:
 class AuditService:
     """Stateful application service coordinating Track A/B/C and LLMOps tracing."""
 
-    def __init__(self, settings: ApiSettings) -> None:
+    def __init__(
+        self,
+        settings: ApiSettings,
+        *,
+        edgar_client: LiveSecEdgarClient | None = None,
+        openai_client_factory: Any | None = None,
+    ) -> None:
         self.settings = settings
         self.tracer = AuditTracer(settings.telemetry_path)
         self.store: SecTruthStore | None = None
@@ -124,6 +148,21 @@ class AuditService:
         self._layout_detector: HeronLayoutDetector | None = None
         self._audit_file_cache: dict[str, tuple[int, list[AuditVerdict]]] = {}
         self._manifest_cache: dict[str, tuple[int, DeckManifest]] = {}
+        live_cfg = LiveUploadConfig(
+            enable_live_upload=settings.enable_live_upload,
+            max_upload_mb=settings.max_upload_mb,
+            max_live_slides_per_run=settings.max_live_slides_per_run,
+            session_ttl_seconds=settings.session_ttl_seconds,
+            max_active_sessions=settings.max_active_sessions,
+            rate_limit_per_hour=settings.live_rate_limit_per_hour,
+            uploads_root=settings.live_uploads_root,
+            gemini_model=(os.environ.get("VLM_MODEL") or "gemini-3.5-flash-lite").strip(),
+        )
+        self.live_uploads = LiveUploadManager(
+            live_cfg,
+            edgar_client=edgar_client,
+            openai_client_factory=openai_client_factory,
+        )
 
     def startup(self) -> None:
         """Initialize lean SEC stores and deterministic graph without loading ONNX."""
@@ -356,8 +395,21 @@ class AuditService:
         severity: str | None = None,
         slide_index: int | None = None,
     ) -> DeckAuditResponse:
-        """Load and optionally filter a deck's pre-computed audit report."""
+        """Load and optionally filter a deck's pre-computed or temporary session audit report."""
         clean_id = self._validate_deck_id(deck_id)
+        try:
+            session_id = parse_session_deck_id(clean_id)
+        except LiveUploadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+        if session_id is not None:
+            return self._get_session_deck_audit(
+                session_id,
+                verdict=verdict,
+                severity=severity,
+                slide_index=slide_index,
+            )
+
         all_verdicts = self._load_audit_verdicts(clean_id)
         is_pert = clean_id == "PERTURBED"
         manifest = self._load_manifest(clean_id)
@@ -472,11 +524,98 @@ class AuditService:
         with Image.open(png_path) as im:
             return im.size
 
+    def _get_session_deck_audit(
+        self,
+        session_id: str,
+        *,
+        verdict: str | None = None,
+        severity: str | None = None,
+        slide_index: int | None = None,
+    ) -> DeckAuditResponse:
+        try:
+            sdir = self.live_uploads.get_session_dir(session_id)
+        except LiveUploadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+        apath = sdir / "audit.json"
+        if not apath.is_file():
+            raise HTTPException(status_code=404, detail=f"Audit not found for session {session_id}")
+
+        payload = json.loads(apath.read_text(encoding="utf-8"))
+        deck_id = f"session_{session_id}"
+        all_verdicts = [AuditVerdict.model_validate(item) for item in payload.get("verdicts", [])]
+        verdict_filter = verdict.strip().upper() if verdict and verdict.strip() else None
+        sev_filter = severity.strip().upper() if severity and severity.strip() else None
+
+        filtered: list[AuditedClaimItem] = []
+        for item in all_verdicts:
+            if verdict_filter and item.verdict.upper() != verdict_filter:
+                continue
+            if sev_filter and item.severity.upper() != sev_filter:
+                continue
+            if slide_index is not None and item.slide_index != slide_index:
+                continue
+            filtered.append(
+                AuditedClaimItem(
+                    **item.model_dump(),
+                    image_url=f"/api/decks/{deck_id}/slides/{item.slide_index}",
+                    display_slide_index=item.slide_index,
+                    perturbation_category=None,
+                )
+            )
+
+        slides: list[SlideMetadataItem] = []
+        for s_meta in payload.get("slides", []):
+            sidx = int(s_meta["slide_index"])
+            slides.append(
+                SlideMetadataItem(
+                    slide_index=sidx,
+                    width=s_meta.get("width"),
+                    height=s_meta.get("height"),
+                    image_url=f"/api/decks/{deck_id}/slides/{sidx}",
+                    claims_count=int(s_meta.get("claims_count", 0)),
+                    source_deck_id=deck_id,
+                )
+            )
+
+        return DeckAuditResponse(
+            deck_id=deck_id,
+            ticker=str(payload.get("ticker") or "UNKNOWN"),
+            source_kind="REAL",
+            total_claims=len(all_verdicts),
+            filtered_claims=len(filtered),
+            verdict_counts=dict(sorted(Counter(v.verdict for v in filtered).items())),
+            severity_counts=dict(sorted(Counter(v.severity for v in filtered).items())),
+            slides=slides,
+            verdicts=filtered,
+        )
+
     def resolve_slide_image(self, deck_id: str, slide_index: int) -> Path:
-        """Safely resolve a slide PNG path for a real deck or perturbed sub-deck."""
+        """Safely resolve a slide PNG path for a real deck, perturbed fixture, or session."""
         clean_id = self._validate_deck_id(deck_id)
         if slide_index < 1:
             raise HTTPException(status_code=400, detail="slide_index must be >= 1")
+
+        try:
+            session_id = parse_session_deck_id(clean_id)
+        except LiveUploadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+        if session_id is not None:
+            try:
+                sdir = self.live_uploads.get_session_dir(session_id)
+            except LiveUploadError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            slides_base = (sdir / "slides").resolve()
+            candidate = (slides_base / f"slide_{slide_index:03d}.png").resolve()
+            if not candidate.is_relative_to(slides_base):
+                raise HTTPException(status_code=400, detail="Invalid slide path")
+            if not candidate.is_file():
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Slide {slide_index} not found for session {session_id}",
+                )
+            return candidate
 
         base_slides = self.settings.slides_dir.resolve()
         deck_dir = (self.settings.slides_dir / clean_id).resolve()

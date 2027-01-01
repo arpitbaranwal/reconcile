@@ -158,3 +158,42 @@ class FilingsCoverageResponse(BaseModel):
     total_xbrl_facts: int = Field(ge=0)
     total_narrative_chunks: int = Field(ge=0)
     issuers: list[IssuerCoverageItem] = Field(default_factory=list)
+
+
+class TickerMatchItem(BaseModel):
+    """Single ticker autocomplete result from cached SEC company_tickers.json."""
+
+    ticker: str
+    title: str
+    cik_str: str
+
+
+class TickerSearchResponse(BaseModel):
+    """Autocomplete response for ``GET /api/tickers/search``."""
+
+    query: str
+    results: list[TickerMatchItem] = Field(default_factory=list)
+
+
+class ThumbnailPreviewItem(BaseModel):
+    """Compact low-res JPEG preview thumbnail returned by PDF inspect."""
+
+    slide_index: int = Field(ge=1)
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    data_url: str
+
+
+class InspectPdfResponse(BaseModel):
+    """Stage 1 inspect result containing draft slot and page thumbnails."""
+
+    draft_id: str
+    page_count: int = Field(ge=1)
+    thumbnails: list[ThumbnailPreviewItem] = Field(default_factory=list)
+
+
+class SessionDeleteResponse(BaseModel):
+    """Result of deleting a temporary session directory."""
+
+    deleted: bool
+    session_id: str

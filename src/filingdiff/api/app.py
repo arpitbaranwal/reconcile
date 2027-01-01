@@ -16,10 +16,16 @@ from filingdiff.api.schemas import (
     DecksResponse,
     FilingsCoverageResponse,
     HealthResponse,
+    InspectPdfResponse,
     OpsMetricsResponse,
+    SessionDeleteResponse,
+    TickerMatchItem,
+    TickerSearchResponse,
     UploadAuditResponse,
 )
 from filingdiff.api.service import MAX_UPLOAD_BYTES, ApiSettings, AuditService
+from filingdiff.ingest.live_edgar import SecEdgarError
+from filingdiff.ingest.live_upload import LiveUploadError
 
 
 def _get_service(request: Request) -> AuditService:
@@ -146,6 +152,116 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     def filings_coverage(request: Request) -> FilingsCoverageResponse:
         """Return live DuckDB & SQLite SEC filing coverage stats across indexed issuers."""
         return _get_service(request).get_filings_coverage()
+
+    @application.get("/api/tickers/search", response_model=TickerSearchResponse)
+    async def search_tickers(
+        request: Request,
+        q: str = Query(default="", min_length=1, max_length=64),
+    ) -> TickerSearchResponse:
+        """Return top 8 matching US public company tickers from cached SEC company_tickers.json."""
+        svc = _get_service(request)
+        try:
+            matches = await svc.live_uploads.edgar_client.search_tickers(q, limit=8)
+        except SecEdgarError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return TickerSearchResponse(
+            query=q.strip(),
+            results=[TickerMatchItem(**m.model_dump()) for m in matches],
+        )
+
+    @application.post("/api/uploads/inspect", response_model=InspectPdfResponse)
+    async def inspect_upload_pdf(
+        request: Request,
+        file: Annotated[UploadFile, File(...)],
+    ) -> InspectPdfResponse:
+        """Stage 1: validate uploaded PDF and return low-res preview thumbnails."""
+        svc = _get_service(request)
+        if not svc.settings.enable_live_upload:
+            raise HTTPException(
+                status_code=403,
+                detail="Live uploads are disabled on this deployment.",
+            )
+
+        client_ip = request.client.host if request.client else "unknown"
+        try:
+            svc.live_uploads.rate_limiter.check_and_record(client_ip)
+        except LiveUploadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+        max_bytes = svc.live_uploads.config.max_upload_bytes
+        chunks: list[bytes] = []
+        total_read = 0
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total_read += len(chunk)
+            if total_read > max_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Uploaded PDF exceeds {svc.live_uploads.config.max_upload_mb} MB limit.",
+                )
+            chunks.append(chunk)
+
+        pdf_bytes = b"".join(chunks)
+        try:
+            return svc.live_uploads.inspect_pdf(
+                pdf_bytes,
+                filename=(file.filename or "upload.pdf").strip(),
+            )
+        except LiveUploadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    @application.get("/api/uploads/{draft_id}/analyze")
+    async def analyze_upload_stream(
+        request: Request,
+        draft_id: str,
+        ticker: str = Query(..., min_length=1, max_length=12),
+        slides: str = Query(..., min_length=1, max_length=64),
+    ) -> StreamingResponse:
+        """Stage 2: SSE live SEC fetch, slide rendering, Gemini extraction, and Track C audit."""
+        svc = _get_service(request)
+        if not svc.settings.enable_live_upload:
+            raise HTTPException(
+                status_code=403,
+                detail="Live uploads are disabled on this deployment.",
+            )
+
+        client_ip = request.client.host if request.client else "unknown"
+        try:
+            svc.live_uploads.rate_limiter.check_and_record(client_ip)
+        except LiveUploadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+        # Strictly read BYOK key from request header; never log or persist it.
+        byok_key = request.headers.get("X-Gemini-Api-Key")
+
+        return StreamingResponse(
+            svc.live_uploads.stream_live_audit(
+                draft_id=draft_id,
+                ticker=ticker,
+                raw_slides=slides,
+                byok_gemini_key=byok_key,
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @application.delete("/api/sessions/{session_id}", response_model=SessionDeleteResponse)
+    def delete_session(request: Request, session_id: str) -> SessionDeleteResponse:
+        """Delete a temporary upload audit session immediately."""
+        svc = _get_service(request)
+        try:
+            deleted = svc.live_uploads.delete_session(session_id)
+        except LiveUploadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found.")
+        return SessionDeleteResponse(deleted=True, session_id=session_id.lower())
 
     @application.post("/api/audits/upload", response_model=UploadAuditResponse)
     async def upload_audit(

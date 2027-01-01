@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   FileSpreadsheet,
   FileText,
   ImageIcon,
@@ -13,12 +14,16 @@ import {
   Minus,
   Plus,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { UploadCompareModal } from "@/components/UploadCompareModal";
 import {
   COLD_START_NOTICE,
+  deleteSession,
   fetchDeckAudit,
+  fetchHealth,
   getAuditStreamUrl,
   resolveApiAssetUrl,
 } from "@/lib/api";
@@ -26,6 +31,7 @@ import type {
   AuditedClaimItem,
   DeckAuditResponse,
   EvidenceCitation,
+  LiveAuditCompletePayload,
   SlideMetadataItem,
 } from "@/lib/types";
 import {
@@ -101,12 +107,17 @@ export function ReviewWorkspace() {
 
   const initialMode: ReviewMode = deckFromUrl === "PERTURBED" ? "simulation" : "live";
   const initialLiveDeck =
-    deckFromUrl && LIVE_COMPANIES.some((c) => c.deckId === deckFromUrl)
+    deckFromUrl &&
+    (LIVE_COMPANIES.some((c) => c.deckId === deckFromUrl) ||
+      deckFromUrl.startsWith("session_"))
       ? deckFromUrl
       : "NVDA_Q3_FY27";
 
   const [mode, setMode] = useState<ReviewMode>(initialMode);
   const [liveDeckId, setLiveDeckId] = useState<string>(initialLiveDeck);
+  const [liveUploadEnabled, setLiveUploadEnabled] = useState<boolean>(false);
+  const [compareOpen, setCompareOpen] = useState<boolean>(false);
+  const [clearingSession, setClearingSession] = useState<boolean>(false);
   const [simCategory, setSimCategory] = useState<SimCategory>("all");
   const [claimFilter, setClaimFilter] = useState<ClaimFilter>("all");
 
@@ -128,6 +139,71 @@ export function ReviewWorkspace() {
   const railItemRefs = useRef<Record<number, HTMLButtonElement | null>>({});
 
   const activeDeckId = mode === "simulation" ? "PERTURBED" : liveDeckId;
+  const activeSessionId =
+    mode === "live" && liveDeckId.startsWith("session_")
+      ? liveDeckId.slice("session_".length)
+      : null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchHealth({ signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setLiveUploadEnabled(Boolean(res.live_upload_enabled));
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setLiveUploadEnabled(false);
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  const handleDownloadSessionJson = () => {
+    if (!auditData) return;
+    const blob = new Blob([JSON.stringify(auditData, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${auditData.ticker.toLowerCase()}_reconcile_audit.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleClearSession = async () => {
+    if (!activeSessionId) return;
+    setClearingSession(true);
+    try {
+      await deleteSession(activeSessionId);
+    } finally {
+      setClearingSession(false);
+      stopStream();
+      setLoading(true);
+      setLiveDeckId("NVDA_Q3_FY27");
+      setSelectedClaimId(null);
+      setClaimFilter("all");
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", "/");
+      }
+    }
+  };
+
+  const handleLiveAuditComplete = (payload: LiveAuditCompletePayload) => {
+    setCompareOpen(false);
+    stopStream();
+    setMode("live");
+    setLoading(true);
+    setLiveDeckId(payload.deck_id);
+    setSelectedClaimId(null);
+    setClaimFilter("all");
+    setProofOpen(false);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `/?deck=${encodeURIComponent(payload.deck_id)}`);
+    }
+  };
 
   const stopStream = useCallback(() => {
     if (eventSourceRef.current) {
@@ -479,6 +555,46 @@ export function ReviewWorkspace() {
                     </button>
                   );
                 })}
+                {activeSessionId && (
+                  <div className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-[var(--status-context-border)] bg-[var(--status-context-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--status-context-ink)]">
+                    <span>
+                      {auditData?.ticker ?? "Live"} · Temporary Session
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDownloadSessionJson}
+                      title="Download audit JSON"
+                      className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[var(--text-primary)] hover:bg-[var(--bg-panel)]/70"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span className="hidden xl:inline">Download JSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={clearingSession}
+                      onClick={() => void handleClearSession()}
+                      title="Delete temporary session and return to NVIDIA"
+                      className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[var(--status-discrepancy-ink)] hover:bg-[var(--bg-panel)]/70 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span className="hidden xl:inline">Clear</span>
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={!liveUploadEnabled}
+                  title={
+                    liveUploadEnabled
+                      ? "Upload a PDF deck and verify against any US public company"
+                      : "Live uploads disabled on this deployment"
+                  }
+                  onClick={() => setCompareOpen(true)}
+                  className="ml-1 inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Compare Company</span>
+                </button>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-1">
@@ -543,7 +659,7 @@ export function ReviewWorkspace() {
 
             <button
               type="button"
-              disabled={streaming || slideAllClaims.length === 0}
+              disabled={streaming || slideAllClaims.length === 0 || Boolean(activeSessionId)}
               onClick={handleRerunLiveCheck}
               className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-45"
             >
@@ -1238,6 +1354,12 @@ export function ReviewWorkspace() {
           </aside>
         </div>
       )}
+
+      <UploadCompareModal
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        onAuditComplete={handleLiveAuditComplete}
+      />
     </div>
   );
 }
